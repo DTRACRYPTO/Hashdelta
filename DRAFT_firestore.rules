@@ -1,0 +1,329 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHederaId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 32 && id.matches('^0\\.0\\.[0-9]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Entity Validation Blueprints
+    function isValidToken(data) {
+      return data.keys().hasAll([
+        'hederaTokenId', 'symbol', 'name', 'decimals', 'totalSupply',
+        'treasuryAccountId', 'referencePriceHbar', 'priceSetByUid',
+        'priceSetByAccountId', 'listedByUid', 'listedByAccountId',
+        'network', 'isListed', 'description', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'hederaTokenId', 'symbol', 'name', 'decimals', 'totalSupply',
+        'treasuryAccountId', 'referencePriceHbar', 'priceSetByUid',
+        'priceSetByAccountId', 'listedByUid', 'listedByAccountId',
+        'network', 'isListed', 'description', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidHederaId(data.hederaTokenId) &&
+      data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 24 &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 64 &&
+      data.decimals is int && data.decimals >= 0 && data.decimals <= 18 &&
+      data.totalSupply is string && data.totalSupply.size() >= 1 && data.totalSupply.size() <= 32 &&
+      isValidHederaId(data.treasuryAccountId) &&
+      data.referencePriceHbar is number && data.referencePriceHbar > 0 &&
+      data.priceSetByUid is string && data.priceSetByUid.size() >= 1 && data.priceSetByUid.size() <= 128 &&
+      isValidHederaId(data.priceSetByAccountId) &&
+      data.listedByUid is string && data.listedByUid.size() >= 1 && data.listedByUid.size() <= 128 &&
+      isValidHederaId(data.listedByAccountId) &&
+      data.network in ['mainnet', 'testnet'] &&
+      data.isListed == true &&
+      data.description is string && data.description.size() <= 280 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'makerUid', 'makerAccountId', 'tokenDocId', 'hederaTokenId',
+        'tokenSymbol', 'side', 'priceHbar', 'amount', 'remainingAmount',
+        'totalHbar', 'status', 'lastTakerUid', 'lastTakerAccountId',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'makerUid', 'makerAccountId', 'tokenDocId', 'hederaTokenId',
+        'tokenSymbol', 'side', 'priceHbar', 'amount', 'remainingAmount',
+        'totalHbar', 'status', 'lastTakerUid', 'lastTakerAccountId',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.makerUid is string && data.makerUid.size() >= 1 && data.makerUid.size() <= 128 &&
+      isValidHederaId(data.makerAccountId) &&
+      isValidId(data.tokenDocId) &&
+      isValidHederaId(data.hederaTokenId) &&
+      data.tokenSymbol is string && data.tokenSymbol.size() >= 1 && data.tokenSymbol.size() <= 24 &&
+      data.side in ['buy', 'sell'] &&
+      data.priceHbar is number && data.priceHbar > 0 &&
+      data.amount is number && data.amount > 0 &&
+      data.remainingAmount is number && data.remainingAmount >= 0 && data.remainingAmount <= data.amount &&
+      data.totalHbar is number && data.totalHbar > 0 &&
+      data.status in ['open', 'partial', 'filled', 'cancelled'] &&
+      data.lastTakerUid is string && data.lastTakerUid.size() <= 128 &&
+      data.lastTakerAccountId is string && data.lastTakerAccountId.size() <= 32 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTrade(data) {
+      return data.keys().hasAll([
+        'orderId', 'tokenDocId', 'hederaTokenId', 'tokenSymbol', 'side',
+        'makerUid', 'makerAccountId', 'takerUid', 'takerAccountId',
+        'priceHbar', 'amount', 'totalHbar', 'makerClaimed', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderId', 'tokenDocId', 'hederaTokenId', 'tokenSymbol', 'side',
+        'makerUid', 'makerAccountId', 'takerUid', 'takerAccountId',
+        'priceHbar', 'amount', 'totalHbar', 'makerClaimed', 'createdAt'
+      ]) &&
+      isValidId(data.orderId) &&
+      isValidId(data.tokenDocId) &&
+      isValidHederaId(data.hederaTokenId) &&
+      data.tokenSymbol is string && data.tokenSymbol.size() >= 1 && data.tokenSymbol.size() <= 24 &&
+      data.side in ['buy', 'sell'] &&
+      data.makerUid is string && data.makerUid.size() >= 1 && data.makerUid.size() <= 128 &&
+      isValidHederaId(data.makerAccountId) &&
+      data.takerUid is string && data.takerUid.size() >= 1 && data.takerUid.size() <= 128 &&
+      isValidHederaId(data.takerAccountId) &&
+      data.priceHbar is number && data.priceHbar > 0 &&
+      data.amount is number && data.amount > 0 &&
+      data.totalHbar is number && data.totalHbar > 0 &&
+      data.makerClaimed is bool &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll([
+        'ownerId', 'hederaAccountId', 'hbarBalance', 'tokenBalances',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'hederaAccountId', 'hbarBalance', 'tokenBalances',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+      isValidHederaId(data.hederaAccountId) &&
+      data.hbarBalance is number && data.hbarBalance >= 0 &&
+      data.tokenBalances is map && data.tokenBalances.size() <= 100 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPriceConfig(data) {
+      return data.keys().hasAll([
+        'ownerId', 'ownerAccountId', 'tokenDocId', 'hederaTokenId',
+        'anchorPriceHbar', 'hbarUsdRate', 'spreadPct', 'levels',
+        'stepPct', 'baseOrderSize', 'curveMode', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'ownerAccountId', 'tokenDocId', 'hederaTokenId',
+        'anchorPriceHbar', 'hbarUsdRate', 'spreadPct', 'levels',
+        'stepPct', 'baseOrderSize', 'curveMode', 'createdAt', 'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+      isValidHederaId(data.ownerAccountId) &&
+      isValidId(data.tokenDocId) &&
+      isValidHederaId(data.hederaTokenId) &&
+      data.anchorPriceHbar is number && data.anchorPriceHbar > 0 &&
+      data.hbarUsdRate is number && data.hbarUsdRate > 0 &&
+      data.spreadPct is number && data.spreadPct >= 0 && data.spreadPct <= 50 &&
+      data.levels is int && data.levels >= 1 && data.levels <= 10 &&
+      data.stepPct is number && data.stepPct > 0 && data.stepPct <= 25 &&
+      data.baseOrderSize is number && data.baseOrderSize > 0 &&
+      data.curveMode in ['linear', 'exponential', 'bonding'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // 1. Self-Listed Hedera Tokens (Public Market Registry)
+    match /tokens/{tokenDocId} {
+      allow get: if isValidId(tokenDocId);
+      allow list: if resource.data.isListed == true;
+      allow create: if isVerifiedUser()
+        && isValidId(tokenDocId)
+        && isValidToken(incoming())
+        && incoming().listedByUid == request.auth.uid
+        && incoming().priceSetByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(tokenDocId)
+        && isValidToken(incoming())
+        && incoming().hederaTokenId == existing().hederaTokenId
+        && incoming().symbol == existing().symbol
+        && incoming().name == existing().name
+        && incoming().decimals == existing().decimals
+        && incoming().totalSupply == existing().totalSupply
+        && incoming().treasuryAccountId == existing().treasuryAccountId
+        && incoming().listedByUid == existing().listedByUid
+        && incoming().listedByAccountId == existing().listedByAccountId
+        && incoming().network == existing().network
+        && incoming().isListed == existing().isListed
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().priceSetByUid == request.auth.uid
+        && (
+          // Action: Set Reference Price via Price Desk or Latest Trade Execution
+          incoming().diff(existing()).affectedKeys().hasOnly(['referencePriceHbar', 'priceSetByUid', 'priceSetByAccountId', 'updatedAt'])
+          ||
+          // Action: Lister Updates Description
+          (existing().listedByUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'referencePriceHbar', 'priceSetByUid', 'priceSetByAccountId', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 2. Peer-to-Peer Limit Orders
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if resource.data.status in ['open', 'partial', 'filled', 'cancelled'];
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().makerUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().remainingAmount == incoming().amount
+        && incoming().lastTakerUid == ''
+        && incoming().lastTakerAccountId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/tokens/$(incoming().tokenDocId));
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && existing().status in ['open', 'partial']
+        && incoming().makerUid == existing().makerUid
+        && incoming().makerAccountId == existing().makerAccountId
+        && incoming().tokenDocId == existing().tokenDocId
+        && incoming().hederaTokenId == existing().hederaTokenId
+        && incoming().tokenSymbol == existing().tokenSymbol
+        && incoming().side == existing().side
+        && incoming().priceHbar == existing().priceHbar
+        && incoming().amount == existing().amount
+        && incoming().totalHbar == existing().totalHbar
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Maker Cancels Order
+          (
+            existing().makerUid == request.auth.uid
+            && incoming().status == 'cancelled'
+            && incoming().remainingAmount == existing().remainingAmount
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          ||
+          // Action: Taker Fills (Full or Partial)
+          (
+            incoming().remainingAmount < existing().remainingAmount
+            && incoming().remainingAmount >= 0
+            && (
+              (incoming().remainingAmount == 0 && incoming().status == 'filled') ||
+              (incoming().remainingAmount > 0 && incoming().status == 'partial')
+            )
+            && incoming().lastTakerUid == request.auth.uid
+            && isValidHederaId(incoming().lastTakerAccountId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['remainingAmount', 'status', 'lastTakerUid', 'lastTakerAccountId', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 3. Executed Peer-to-Peer Trades
+    match /trades/{tradeId} {
+      allow get: if isValidId(tradeId);
+      allow list: if resource.data.amount > 0;
+      allow create: if isVerifiedUser()
+        && isValidId(tradeId)
+        && isValidTrade(incoming())
+        && incoming().takerUid == request.auth.uid
+        && incoming().makerClaimed == false
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/tokens/$(incoming().tokenDocId))
+        && getAfter(/databases/$(database)/documents/orders/$(incoming().orderId)).data.lastTakerUid == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(tradeId)
+        && isValidTrade(incoming())
+        && existing().makerUid == request.auth.uid
+        && existing().makerClaimed == false
+        && incoming().makerClaimed == true
+        && incoming().diff(existing()).affectedKeys().hasOnly(['makerClaimed']);
+      allow delete: if false;
+    }
+
+    // 4. Owner-Isolated DEX Escrow Wallets
+    match /wallets/{walletId} {
+      allow get: if isSignedIn() && isValidId(walletId) && walletId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(walletId)
+        && walletId == request.auth.uid
+        && isValidWallet(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(walletId)
+        && walletId == request.auth.uid
+        && isValidWallet(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['hederaAccountId', 'hbarBalance', 'tokenBalances', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 5. Saved Price Desk Configurations
+    match /priceConfigs/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && (resource == null || resource.data.ownerId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(configId)
+        && isValidPriceConfig(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/tokens/$(incoming().tokenDocId));
+      allow update: if isVerifiedUser()
+        && isValidId(configId)
+        && isValidPriceConfig(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().tokenDocId == existing().tokenDocId
+        && incoming().hederaTokenId == existing().hederaTokenId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerAccountId', 'anchorPriceHbar', 'hbarUsdRate', 'spreadPct',
+          'levels', 'stepPct', 'baseOrderSize', 'curveMode', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(configId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,401 @@
+{
+  "entities": {
+    "Token": {
+      "title": "Hedera Token",
+      "description": "A permissionlessly self-listed Hedera Token Service (HTS) token available for peer-to-peer trading.",
+      "type": "object",
+      "properties": {
+        "hederaTokenId": {
+          "type": "string",
+          "description": "Hedera Token ID in 0.0.x format",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "symbol": {
+          "type": "string",
+          "description": "Token ticker symbol",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "name": {
+          "type": "string",
+          "description": "Token display name",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "decimals": {
+          "type": "integer",
+          "description": "HTS token decimals (0-18)"
+        },
+        "totalSupply": {
+          "type": "string",
+          "description": "Total token supply string",
+          "maxLength": 32
+        },
+        "treasuryAccountId": {
+          "type": "string",
+          "description": "Hedera treasury account ID",
+          "maxLength": 32
+        },
+        "referencePriceHbar": {
+          "type": "number",
+          "description": "Current reference anchor price in HBAR set via Price Desk or latest trade"
+        },
+        "priceSetByUid": {
+          "type": "string",
+          "description": "UID of the user who set the reference price",
+          "maxLength": 128
+        },
+        "priceSetByAccountId": {
+          "type": "string",
+          "description": "Hedera account ID of the user who set the reference price",
+          "maxLength": 32
+        },
+        "listedByUid": {
+          "type": "string",
+          "description": "UID of the user who self-listed this token",
+          "maxLength": 128
+        },
+        "listedByAccountId": {
+          "type": "string",
+          "description": "Hedera account ID of the lister",
+          "maxLength": 32
+        },
+        "network": {
+          "type": "string",
+          "enum": ["mainnet", "testnet"],
+          "description": "Hedera network origin"
+        },
+        "isListed": {
+          "type": "boolean",
+          "description": "Active listing flag"
+        },
+        "description": {
+          "type": "string",
+          "description": "Short token notes",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "hederaTokenId",
+        "symbol",
+        "name",
+        "decimals",
+        "totalSupply",
+        "treasuryAccountId",
+        "referencePriceHbar",
+        "priceSetByUid",
+        "priceSetByAccountId",
+        "listedByUid",
+        "listedByAccountId",
+        "network",
+        "isListed",
+        "description",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Limit Order",
+      "description": "A peer-to-peer buy or sell limit order on the EtherDelta-style Hedera order book.",
+      "type": "object",
+      "properties": {
+        "makerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "makerAccountId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "tokenDocId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "hederaTokenId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "tokenSymbol": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "side": {
+          "type": "string",
+          "enum": ["buy", "sell"]
+        },
+        "priceHbar": {
+          "type": "number"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "remainingAmount": {
+          "type": "number"
+        },
+        "totalHbar": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "partial", "filled", "cancelled"]
+        },
+        "lastTakerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastTakerAccountId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "makerUid",
+        "makerAccountId",
+        "tokenDocId",
+        "hederaTokenId",
+        "tokenSymbol",
+        "side",
+        "priceHbar",
+        "amount",
+        "remainingAmount",
+        "totalHbar",
+        "status",
+        "lastTakerUid",
+        "lastTakerAccountId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Trade": {
+      "title": "Executed Trade",
+      "description": "An atomic peer-to-peer trade execution filling a resting limit order.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "tokenDocId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "hederaTokenId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "tokenSymbol": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "side": {
+          "type": "string",
+          "enum": ["buy", "sell"]
+        },
+        "makerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "makerAccountId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "takerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "takerAccountId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "priceHbar": {
+          "type": "number"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "totalHbar": {
+          "type": "number"
+        },
+        "makerClaimed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderId",
+        "tokenDocId",
+        "hederaTokenId",
+        "tokenSymbol",
+        "side",
+        "makerUid",
+        "makerAccountId",
+        "takerUid",
+        "takerAccountId",
+        "priceHbar",
+        "amount",
+        "totalHbar",
+        "makerClaimed",
+        "createdAt"
+      ]
+    },
+    "Wallet": {
+      "title": "DEX Escrow Wallet",
+      "description": "User's private DEX escrow balances and linked Hedera Account ID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "hederaAccountId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "hbarBalance": {
+          "type": "number"
+        },
+        "tokenBalances": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "hederaAccountId",
+        "hbarBalance",
+        "tokenBalances",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PriceConfig": {
+      "title": "Price Desk Configuration",
+      "description": "Saved market-making and price-setting configuration for a Hedera token.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerAccountId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "tokenDocId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "hederaTokenId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "anchorPriceHbar": {
+          "type": "number"
+        },
+        "hbarUsdRate": {
+          "type": "number"
+        },
+        "spreadPct": {
+          "type": "number"
+        },
+        "levels": {
+          "type": "integer"
+        },
+        "stepPct": {
+          "type": "number"
+        },
+        "baseOrderSize": {
+          "type": "number"
+        },
+        "curveMode": {
+          "type": "string",
+          "enum": ["linear", "exponential", "bonding"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "ownerAccountId",
+        "tokenDocId",
+        "hederaTokenId",
+        "anchorPriceHbar",
+        "hbarUsdRate",
+        "spreadPct",
+        "levels",
+        "stepPct",
+        "baseOrderSize",
+        "curveMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/tokens/{tokenDocId}": {
+      "schema": { "$ref": "#/entities/Token" },
+      "description": "Permissionlessly self-listed Hedera HTS tokens."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Public peer-to-peer limit order book entries."
+    },
+    "/trades/{tradeId}": {
+      "schema": { "$ref": "#/entities/Trade" },
+      "description": "Executed peer-to-peer trade receipts."
+    },
+    "/wallets/{walletId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "Owner-isolated DEX escrow balance and Hedera account mapping."
+    },
+    "/priceConfigs/{configId}": {
+      "schema": { "$ref": "#/entities/PriceConfig" },
+      "description": "Owner-isolated Price Desk saved market-maker configurations."
+    }
+  }
+}

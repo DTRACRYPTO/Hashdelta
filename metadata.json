@@ -1,0 +1,6 @@
+{
+  "name": "HashDelta",
+  "description": "Peer-to-peer order book exchange for Hedera HTS tokens with permissionless token ID self-listing and an integrated Price Desk.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
