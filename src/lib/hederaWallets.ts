@@ -1,4 +1,5 @@
 import { HEDERA_ID_PATTERN, type HederaNetwork } from '../types/dex';
+import { sanitizeExternalUrl } from './cryptoSecurity';
 import { fetchHederaAccountSnapshot, type MirrorAccountInfo } from './hederaMirror';
 
 export type WalletProviderType = 'hashpack' | 'champagne' | 'account';
@@ -28,13 +29,17 @@ export function detectChampagneExtension(): boolean {
 }
 
 export function getSavedChampagneRepoUrl(): string {
-  if (typeof window === 'undefined') return 'https://github.com';
-  return localStorage.getItem(CHAMPAGNE_URL_KEY) || '';
+  if (typeof window === 'undefined') return '';
+  const stored = localStorage.getItem(CHAMPAGNE_URL_KEY) || '';
+  return sanitizeExternalUrl(stored) || '';
 }
 
 export function saveChampagneRepoUrl(url: string): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(CHAMPAGNE_URL_KEY, url.trim());
+  const safe = sanitizeExternalUrl(url);
+  if (safe) {
+    localStorage.setItem(CHAMPAGNE_URL_KEY, safe);
+  }
 }
 
 export function loadSavedWalletSession(): ConnectedHederaWallet | null {

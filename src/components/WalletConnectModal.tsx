@@ -1,6 +1,7 @@
 import type { User } from 'firebase/auth';
 import { ArrowUpRight, CheckCircle2, ShieldCheck, Wallet, X } from 'lucide-react';
 import { useState } from 'react';
+import { sanitizeExternalUrl } from '../lib/cryptoSecurity';
 import {
   connectHederaWallet,
   detectChampagneExtension,
@@ -176,17 +177,20 @@ export function WalletConnectModal({
                   <label htmlFor="champagne-url" className="text-slate-300">
                     Champagne Wallet Repo / App URL
                   </label>
-                  {champagneUrl && (
-                    <a
-                      href={champagneUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200"
-                    >
-                      Open Repo
-                      <ArrowUpRight className="w-3 h-3" />
-                    </a>
-                  )}
+                  {(() => {
+                    const safeUrl = sanitizeExternalUrl(champagneUrl);
+                    return safeUrl ? (
+                      <a
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200"
+                      >
+                        Open Repo
+                        <ArrowUpRight className="w-3 h-3" />
+                      </a>
+                    ) : null;
+                  })()}
                 </div>
                 <input
                   id="champagne-url"

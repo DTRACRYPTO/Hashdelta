@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BalancesView } from './components/BalancesView';
+import { ContractsView } from './components/ContractsView';
 import { DappsView } from './components/DappsView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FillOrderModal } from './components/FillOrderModal';
@@ -397,6 +398,13 @@ function AppShell() {
           />
         )}
 
+        {activeTab === 'contracts' && (
+          <ContractsView
+            selectedToken={selectedToken}
+            accountId={accountId}
+          />
+        )}
+
         {activeTab === 'dapps' && (
           <DappsView
             tokens={tokens}
@@ -446,7 +454,22 @@ function AppShell() {
       <footer className="border-t border-slate-800/80 py-3 px-4 sm:px-6 text-xs text-slate-500">
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-4">
           <span>HashDelta · Hedera Peer-to-Peer Order Book</span>
-          <span>HashPack &amp; Champagne Wallet Compatible · Permissionless 0.0.x Self-Listing</span>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setActiveTab('balances')}
+              className="hover:text-slate-300 transition-colors cursor-pointer"
+            >
+              Escrow Balances
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('contracts')}
+              className="hover:text-slate-300 transition-colors cursor-pointer"
+            >
+              Smart Contracts &amp; Encryption
+            </button>
+          </div>
         </div>
       </footer>
     </div>

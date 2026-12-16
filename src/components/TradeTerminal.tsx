@@ -38,7 +38,7 @@ interface TradeTerminalProps {
     tokenDelta?: number;
   }) => Promise<void>;
   onSeedStarterMarkets: () => Promise<void>;
-  onNavigate: (tab: 'price-desk' | 'list-token' | 'balances') => void;
+  onNavigate: (tab: 'price-desk' | 'list-token' | 'balances' | 'contracts') => void;
 }
 
 export function TradeTerminal({
@@ -346,6 +346,13 @@ export function TradeTerminal({
           >
             <SlidersHorizontal className="w-3 h-3" />
             Price Desk
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('contracts')}
+            className="px-2.5 py-1 text-xs font-medium text-slate-200 bg-[#0E131B] hover:bg-slate-800 border border-slate-700 rounded whitespace-nowrap cursor-pointer"
+          >
+            Contracts
           </button>
           <button
             type="button"

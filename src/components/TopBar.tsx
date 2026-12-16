@@ -2,7 +2,7 @@ import type { User } from 'firebase/auth';
 import { Wallet } from 'lucide-react';
 import type { ConnectedHederaWallet } from '../lib/hederaWallets';
 
-export type AppTab = 'trade' | 'price-desk' | 'list-token' | 'balances' | 'dapps';
+export type AppTab = 'trade' | 'price-desk' | 'list-token' | 'balances' | 'contracts' | 'dapps';
 
 interface TopBarProps {
   activeTab: AppTab;
@@ -17,7 +17,7 @@ const NAV_ITEMS: Array<{ id: AppTab; label: string }> = [
   { id: 'trade', label: 'Trade' },
   { id: 'price-desk', label: 'Price Desk' },
   { id: 'list-token', label: 'List Token' },
-  { id: 'balances', label: 'Balances' },
+  { id: 'contracts', label: 'Contracts' },
   { id: 'dapps', label: 'dApps' },
 ];
 
