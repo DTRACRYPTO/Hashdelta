@@ -121,7 +121,7 @@ export async function generateQuantumMerkleVault(depth = 3): Promise<QuantumMerk
       const sk = crypto.getRandomValues(new Uint8Array(32));
       secretChains.push(sk);
 
-      let cur = sk;
+      let cur: Uint8Array = sk;
       for (let step = 0; step < WOTS_MAX_STEP; step++) {
         cur = await chainStep(leafIdx, chainIdx, step, cur);
       }
