@@ -73,8 +73,8 @@ async function deriveAesKey(passphrase: string, salt: Uint8Array): Promise<Crypt
     {
       name: 'PBKDF2',
       salt: salt as unknown as BufferSource,
-      iterations: 210_000,
-      hash: 'SHA-256',
+      iterations: 310_000,
+      hash: 'SHA-512',
     },
     keyMaterial,
     { name: 'AES-GCM', length: 256 },
@@ -84,7 +84,7 @@ async function deriveAesKey(passphrase: string, salt: Uint8Array): Promise<Crypt
 }
 
 export interface EncryptedOrderEnvelope {
-  version: 'AES-256-GCM-PBKDF2';
+  version: 'AES-256-GCM-PBKDF2-SHA512';
   saltB64: string;
   ivB64: string;
   ciphertextB64: string;
@@ -92,7 +92,7 @@ export interface EncryptedOrderEnvelope {
 }
 
 /**
- * Encrypts sensitive order/OTC settlement payloads locally using Web Crypto AES-256-GCM.
+ * Encrypts sensitive order/OTC settlement payloads locally using Grover-resistant AES-256-GCM.
  */
 export async function encryptOrderMemo(
   plaintext: string,
@@ -101,7 +101,7 @@ export async function encryptOrderMemo(
   if (!passphrase || passphrase.length < 8) {
     throw new Error('Passphrase must be at least 8 characters for AES-256-GCM derivation.');
   }
-  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const salt = crypto.getRandomValues(new Uint8Array(32));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveAesKey(passphrase, salt);
 
@@ -117,7 +117,7 @@ export async function encryptOrderMemo(
   );
 
   return {
-    version: 'AES-256-GCM-PBKDF2',
+    version: 'AES-256-GCM-PBKDF2-SHA512',
     saltB64: bytesToBase64(salt),
     ivB64: bytesToBase64(iv),
     ciphertextB64: bytesToBase64(ciphertextBytes),

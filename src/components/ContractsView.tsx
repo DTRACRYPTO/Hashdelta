@@ -1,8 +1,9 @@
-import { Check, Copy, Lock, ShieldCheck, Unlock } from 'lucide-react';
+import { Check, Copy, KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react';
 import { useState } from 'react';
 import hashDeltaExchangeSol from '../../contracts/HashDeltaExchange.sol?raw';
 import htsInterfaceSol from '../../contracts/interfaces/IHederaTokenService.sol?raw';
 import priceDeskOracleSol from '../../contracts/PriceDeskOracle.sol?raw';
+import quantumVaultAuthSol from '../../contracts/QuantumVaultAuth.sol?raw';
 import {
   createTradeCommitment,
   decryptOrderMemo,
@@ -11,6 +12,14 @@ import {
   hederaIdToEvmAddress,
   type EncryptedOrderEnvelope,
 } from '../lib/cryptoSecurity';
+import {
+  computeOrderQuantumDigest,
+  generateQuantumMerkleVault,
+  signWithQuantumVault,
+  verifyQuantumSignature,
+  type QuantumMerkleVault,
+  type QuantumSignatureBundle,
+} from '../lib/quantumCrypto';
 import type { HederaToken } from '../types/dex';
 
 interface ContractsViewProps {
@@ -18,7 +27,7 @@ interface ContractsViewProps {
   accountId: string;
 }
 
-type ContractFileKey = 'exchange' | 'oracle' | 'hts';
+type ContractFileKey = 'exchange' | 'quantum' | 'oracle' | 'hts';
 
 const CONTRACT_SOURCES: Record<
   ContractFileKey,
@@ -27,8 +36,14 @@ const CONTRACT_SOURCES: Record<
   exchange: {
     filename: 'contracts/HashDeltaExchange.sol',
     summary:
-      'Non-custodial EtherDelta-style Hedera HTS Order Book DEX with reentrancy mutex, tinybar alignment, EIP-2 low-s signature verification, and commit-reveal MEV protection.',
+      'Non-custodial EtherDelta-style Hedera HTS Order Book DEX with QuantumVaultAuth post-quantum trading, strict-mode lock, reentrancy mutex, tinybar alignment, and commit-reveal MEV shield.',
     code: hashDeltaExchangeSol,
+  },
+  quantum: {
+    filename: 'contracts/QuantumVaultAuth.sol',
+    summary:
+      'Pure hash-based WOTS+ (w=16, 67 SHA-256 chains) + Indexed Merkle Tree authentication module immune to Shor’s algorithm with one-time leaf burn and root rotation.',
+    code: quantumVaultAuthSol,
   },
   oracle: {
     filename: 'contracts/PriceDeskOracle.sol',
@@ -61,6 +76,15 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
   });
   const [convError, setConvError] = useState<string | null>(null);
 
+  // Post-Quantum WOTS+ Merkle Vault State (in-memory only, never persisted in plaintext)
+  const [vaultDepth, setVaultDepth] = useState<number>(3);
+  const [quantumVault, setQuantumVault] = useState<QuantumMerkleVault | null>(null);
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [pqOrderAmount, setPqOrderAmount] = useState('250');
+  const [pqSignature, setPqSignature] = useState<QuantumSignatureBundle | null>(null);
+  const [pqVerified, setPqVerified] = useState<boolean | null>(null);
+  const [pqError, setPqError] = useState<string | null>(null);
+
   // AES-256-GCM Encrypted Order Memo & Commit-Reveal Tool
   const [memoPlaintext, setMemoPlaintext] = useState(
     'OTC settlement memo: Prefer partial fills >= 100 tokens.'
@@ -90,6 +114,51 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
     } catch (err) {
       setConvError(err instanceof Error ? err.message : 'Conversion failed.');
     }
+  };
+
+  const handleGenerateVault = async () => {
+    setVaultBusy(true);
+    setPqError(null);
+    setPqSignature(null);
+    setPqVerified(null);
+    try {
+      const vault = await generateQuantumMerkleVault(vaultDepth);
+      setQuantumVault(vault);
+    } catch (err) {
+      setPqError(err instanceof Error ? err.message : 'Failed to generate quantum vault.');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const handleSignQuantumOrder = async () => {
+    if (!quantumVault) return;
+    setVaultBusy(true);
+    setPqError(null);
+    setPqVerified(null);
+    try {
+      const digestHex = await computeOrderQuantumDigest({
+        hederaTokenId: selectedToken?.hederaTokenId || '0.0.731861',
+        side: 'buy',
+        priceHbar: selectedToken?.referencePriceHbar || 0.382,
+        amount: Number(pqOrderAmount) || 250,
+        makerAccountId: accountId,
+        nonce: quantumVault.spentLeafIndices.length + 1,
+      });
+      const { bundle, updatedVault } = await signWithQuantumVault(quantumVault, digestHex);
+      setQuantumVault(updatedVault);
+      setPqSignature(bundle);
+    } catch (err) {
+      setPqError(err instanceof Error ? err.message : 'Quantum signing failed.');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const handleVerifyQuantumOrder = async () => {
+    if (!pqSignature) return;
+    const valid = await verifyQuantumSignature(pqSignature);
+    setPqVerified(valid);
   };
 
   const handleEncrypt = async (e: React.FormEvent) => {
@@ -132,20 +201,24 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
     }
   };
 
+  const remainingLeaves = quantumVault
+    ? quantumVault.totalLeaves - quantumVault.spentLeafIndices.length
+    : 0;
+
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-6">
       <div className="border-b border-slate-800 pb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-display font-semibold text-white">
-            Hedera Smart Contracts &amp; Order Encryption
+            Quantum-Resistant Hedera Contracts &amp; Encryption
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Exploit-hardened Hedera HSCS Solidity contracts with HTS precompile (0x167) integration, tinybar rounding guards, and client-side AES-256-GCM commit-reveal sealing.
+            Post-quantum WOTS+ SHA-256 Merkle signature verification on Hedera HSCS paired with Grover-resistant AES-256-GCM order sealing.
           </p>
         </div>
         <div className="inline-flex items-center gap-2 text-xs font-mono text-emerald-400">
           <ShieldCheck className="w-4 h-4" />
-          <span>Solidity 0.8.24 · HTS 0x167 · Web Crypto AES-256-GCM</span>
+          <span>WOTS+ SHA-256 · Zero ECDSA Dependency · PBKDF2-SHA-512 + AES-256-GCM</span>
         </div>
       </div>
 
@@ -153,33 +226,136 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-[#141923] border border-slate-800 rounded p-4 space-y-1.5">
           <div className="text-xs font-semibold text-white">
-            Reentrancy &amp; Always-Open Withdrawals
+            Shor-Resistant WOTS+ Merkle Auth
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Strict CEI state ordering and mutex lock on all deposits, fills, and withdrawals. Pause mode never blocks HBAR or HTS withdrawals.
+            QuantumVaultAuth verifies 67-chain Winternitz SHA-256 signatures and burns each one-time leaf immediately to block key reuse.
           </p>
         </div>
         <div className="bg-[#141923] border border-slate-800 rounded p-4 space-y-1.5">
           <div className="text-xs font-semibold text-white">
-            EIP-2 Low-s &amp; Tinybar Precision
+            Quantum Strict Mode Account Lock
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Rejects signature malleability, cross-contract replay, zero-output dust trades, and non-tinybar-aligned HBAR amounts.
+            Enabling quantumStrictMode disables legacy ECDSA fills and withdrawals for your address, requiring WOTS+ proofs even if ECDSA breaks.
           </p>
         </div>
         <div className="bg-[#141923] border border-slate-800 rounded p-4 space-y-1.5">
           <div className="text-xs font-semibold text-white">
-            AES-256-GCM &amp; Commit-Reveal Shield
+            128-Bit Post-Quantum Symmetric Margin
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Encrypt OTC order notes locally with PBKDF2-derived keys and anchor SHA-256 commitments via commitTrade / tradeWithReveal.
+            PBKDF2-SHA-512 (310,000 iterations), 256-bit salts, AES-256-GCM, and SHA-256 commit-reveal digests remain secure against Grover’s algorithm.
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: HTS EVM Converter & AES-256-GCM Encryption Workbench */}
+        {/* Left: Quantum WOTS+ Vault, EVM Converter & AES-256-GCM Tool */}
         <div className="lg:col-span-5 space-y-5">
+          {/* Interactive Post-Quantum WOTS+ Merkle Vault */}
+          <div className="bg-[#141923] border border-slate-800 rounded p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-display font-semibold text-white">
+                Post-Quantum WOTS+ Merkle Vault
+              </h2>
+              <KeyRound className="w-4 h-4 text-emerald-400" />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 items-end">
+              <div className="col-span-2 space-y-1">
+                <label htmlFor="pq-depth" className="block text-xs text-slate-300">
+                  Tree Size (One-Time Signatures)
+                </label>
+                <select
+                  id="pq-depth"
+                  value={vaultDepth}
+                  onChange={(e) => setVaultDepth(Number(e.target.value))}
+                  className="w-full px-2.5 py-2 bg-[#0E131B] border border-slate-700 rounded text-xs font-mono text-white focus:outline-none"
+                >
+                  <option value={3}>Depth 3 · 8 WOTS+ Keys</option>
+                  <option value={4}>Depth 4 · 16 WOTS+ Keys</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                disabled={vaultBusy}
+                onClick={() => void handleGenerateVault()}
+                className="py-2 px-3 text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded cursor-pointer disabled:opacity-50"
+              >
+                {vaultBusy ? 'Generating...' : 'New Vault'}
+              </button>
+            </div>
+
+            {quantumVault && (
+              <div className="p-3 bg-[#0E131B] border border-slate-800 rounded text-[11px] font-mono space-y-2 break-all">
+                <div className="flex justify-between text-slate-300">
+                  <span>Merkle Root (registerQuantumRoot)</span>
+                  <span className="text-emerald-400">
+                    {remainingLeaves}/{quantumVault.totalLeaves} unspent
+                  </span>
+                </div>
+                <div className="text-slate-200">{quantumVault.merkleRootHex}</div>
+
+                <div className="pt-2 border-t border-slate-800 flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="1"
+                    value={pqOrderAmount}
+                    onChange={(e) => setPqOrderAmount(e.target.value)}
+                    aria-label="Order amount to sign"
+                    className="w-24 px-2 py-1.5 bg-[#141923] border border-slate-700 rounded text-xs text-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={vaultBusy || remainingLeaves === 0}
+                    onClick={() => void handleSignQuantumOrder()}
+                    className="flex-1 py-1.5 px-3 text-xs font-semibold bg-slate-100 hover:bg-white text-slate-950 rounded cursor-pointer disabled:opacity-50"
+                  >
+                    Sign {selectedToken?.symbol || 'SAUCE'} Order (WOTS+)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {pqSignature && (
+              <div className="p-3 bg-[#0E131B] border border-slate-800 rounded text-[11px] font-mono space-y-1.5 break-all">
+                <div className="flex items-center justify-between text-slate-300">
+                  <span>
+                    Signed Leaf #{pqSignature.leafIndex} (Burned) · {pqSignature.wotsSignatureHex.length} chains
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleVerifyQuantumOrder()}
+                    className="text-emerald-400 hover:text-emerald-300 font-sans font-semibold cursor-pointer"
+                  >
+                    Verify Proof
+                  </button>
+                </div>
+                <div className="text-slate-400">
+                  Order Digest: <span className="text-slate-200">{pqSignature.digestHex}</span>
+                </div>
+                <div className="text-slate-400">
+                  Proof Siblings: {pqSignature.merkleProofHex.length} x bytes32
+                </div>
+                {pqVerified !== null && (
+                  <div className={pqVerified ? 'text-emerald-400 font-sans font-medium' : 'text-rose-400 font-sans font-medium'}>
+                    {pqVerified
+                      ? 'Verified: WOTS+ leaf & Merkle proof match QuantumVaultAuth.sol root.'
+                      : 'Verification failed.'}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {pqError && (
+              <div className="p-2.5 text-xs text-rose-300 bg-rose-950/50 border border-rose-900 rounded">
+                {pqError}
+              </div>
+            )}
+          </div>
+
+          {/* Hedera 0.0.x <-> EVM Address Converter */}
           <div className="bg-[#141923] border border-slate-800 rounded p-5 space-y-4">
             <h2 className="text-sm font-display font-semibold text-white">
               Hedera Token ID &harr; EVM Address Converter
@@ -226,18 +402,17 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
                 </button>
               </div>
             </div>
-            {convError && (
-              <div className="text-xs text-rose-400">{convError}</div>
-            )}
+            {convError && <div className="text-xs text-rose-400">{convError}</div>}
           </div>
 
+          {/* AES-256-GCM Memo & Commit-Reveal */}
           <form
             onSubmit={(e) => void handleEncrypt(e)}
             className="bg-[#141923] border border-slate-800 rounded p-5 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-display font-semibold text-white">
-                AES-256-GCM Order Memo &amp; Commit-Reveal
+                AES-256-GCM Memo &amp; Commit-Reveal
               </h2>
               <Lock className="w-4 h-4 text-emerald-400" />
             </div>
@@ -257,7 +432,7 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
 
             <div className="space-y-1.5">
               <label htmlFor="memo-pass" className="block text-xs text-slate-300">
-                Shared Trade Passphrase (min 8 chars, never leaves browser)
+                Shared Trade Passphrase (PBKDF2-SHA-512 · 310k rounds)
               </label>
               <input
                 id="memo-pass"
@@ -266,7 +441,7 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
                 required
                 value={passphrase}
                 onChange={(e) => setPassphrase(e.target.value)}
-                placeholder="Enter shared OTC passphrase"
+                placeholder="Min 8 characters (never leaves browser)"
                 className="w-full px-3 py-2 bg-[#0E131B] border border-slate-700 rounded text-xs text-white focus:outline-none"
               />
             </div>
@@ -283,7 +458,7 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
                 className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5" />
-                Encrypt &amp; Generate Commitment
+                Encrypt &amp; Commit
               </button>
               {envelope && (
                 <button
@@ -323,8 +498,8 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
         {/* Right: Solidity Source Inspector */}
         <div className="lg:col-span-7 bg-[#141923] border border-slate-800 rounded overflow-hidden">
           <div className="px-4 py-2.5 border-b border-slate-800 bg-[#181F2B] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              {(['exchange', 'oracle', 'hts'] as ContractFileKey[]).map((key) => (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['exchange', 'quantum', 'oracle', 'hts'] as ContractFileKey[]).map((key) => (
                 <button
                   key={key}
                   type="button"
@@ -351,7 +526,7 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
           <div className="px-4 py-2 bg-[#111620] border-b border-slate-800 text-xs text-slate-300">
             {CONTRACT_SOURCES[activeFile].summary}
           </div>
-          <pre className="p-4 text-[11px] font-mono text-slate-200 overflow-x-auto max-h-[560px] leading-relaxed">
+          <pre className="p-4 text-[11px] font-mono text-slate-200 overflow-x-auto max-h-[680px] leading-relaxed">
             <code>{CONTRACT_SOURCES[activeFile].code}</code>
           </pre>
         </div>

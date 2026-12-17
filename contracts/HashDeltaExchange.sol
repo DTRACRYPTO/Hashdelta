@@ -2,14 +2,16 @@
 pragma solidity ^0.8.24;
 
 import {IHederaTokenService} from "./interfaces/IHederaTokenService.sol";
+import {QuantumVaultAuth} from "./QuantumVaultAuth.sol";
 
 /**
  * @title HashDeltaExchange
  * @notice Non-custodial, EtherDelta-style peer-to-peer order book exchange for Hedera HBAR and HTS tokens.
  * @dev Hardened against reentrancy, signature malleability, cross-chain/contract replay,
- *      tinybar/dust rounding drains, fee-on-transfer balance desync, and front-running (commit-reveal).
+ *      tinybar/dust rounding drains, fee-on-transfer balance desync, front-running (commit-reveal),
+ *      and quantum attacks (Shor-resistant WOTS+ SHA-256 Merkle Vault authentication).
  */
-contract HashDeltaExchange {
+contract HashDeltaExchange is QuantumVaultAuth {
     // =========================================================================
     // Constants & Immutables
     // =========================================================================
@@ -207,6 +209,7 @@ contract HashDeltaExchange {
 
     /// @notice Always enabled even when tradingPaused == true so users never lose access to funds.
     function withdrawHbar(uint256 amount) external nonReentrant {
+        if (quantumStrictMode[msg.sender]) revert QuantumStrictModeActive();
         if (amount == 0) revert InvalidAmount();
         if (amount % WEIBAR_PER_TINYBAR != 0) revert InvalidTinybarAlignment();
 
@@ -218,6 +221,47 @@ contract HashDeltaExchange {
         emit Withdraw(HBAR_TOKEN, msg.sender, amount, balances[HBAR_TOKEN][msg.sender]);
 
         (bool sent, ) = payable(msg.sender).call{value: amount}("");
+        if (!sent) revert NativeTransferFailed();
+    }
+
+    /**
+     * @notice Post-quantum WOTS+ authorized HBAR withdrawal to any safe recipient address.
+     * @dev Protects escrowed HBAR even if the owner's ECDSA key is compromised by a quantum attacker.
+     */
+    function withdrawHbarQuantum(
+        address account,
+        address payable recipient,
+        uint256 amount,
+        uint256 nonce,
+        uint32 leafIndex,
+        bytes32[67] calldata wotsSig,
+        bytes32[] calldata merkleProof
+    ) external nonReentrant {
+        if (recipient == address(0)) revert Unauthorized();
+        if (amount == 0) revert InvalidAmount();
+        if (amount % WEIBAR_PER_TINYBAR != 0) revert InvalidTinybarAlignment();
+        if (nonce < minValidNonce[account]) revert NonceTooLow();
+
+        bytes32 digest = sha256(
+            abi.encodePacked(
+                "HASHDELTA_PQ_WITHDRAW_HBAR",
+                block.chainid,
+                address(this),
+                account,
+                recipient,
+                amount,
+                nonce
+            )
+        );
+        _consumeQuantumSignature(account, digest, leafIndex, wotsSig, merkleProof);
+
+        uint256 userBal = balances[HBAR_TOKEN][account];
+        if (userBal < amount) revert InsufficientEscrowBalance();
+
+        balances[HBAR_TOKEN][account] = userBal - amount;
+        emit Withdraw(HBAR_TOKEN, account, amount, balances[HBAR_TOKEN][account]);
+
+        (bool sent, ) = recipient.call{value: amount}("");
         if (!sent) revert NativeTransferFailed();
     }
 
@@ -249,6 +293,7 @@ contract HashDeltaExchange {
 
     /// @notice Always enabled even when tradingPaused == true.
     function withdrawToken(address token, int64 amount) external nonReentrant {
+        if (quantumStrictMode[msg.sender]) revert QuantumStrictModeActive();
         if (token == HBAR_TOKEN) revert InvalidTokenPair();
         if (amount <= 0) revert InvalidAmount();
 
@@ -264,6 +309,54 @@ contract HashDeltaExchange {
             token,
             address(this),
             msg.sender,
+            amount
+        );
+        if (code != HTS_SUCCESS) revert HtsCallFailed(code);
+    }
+
+    /**
+     * @notice Post-quantum WOTS+ authorized HTS token withdrawal to a safe recipient address.
+     */
+    function withdrawTokenQuantum(
+        address account,
+        address recipient,
+        address token,
+        int64 amount,
+        uint256 nonce,
+        uint32 leafIndex,
+        bytes32[67] calldata wotsSig,
+        bytes32[] calldata merkleProof
+    ) external nonReentrant {
+        if (recipient == address(0)) revert Unauthorized();
+        if (token == HBAR_TOKEN) revert InvalidTokenPair();
+        if (amount <= 0) revert InvalidAmount();
+        if (nonce < minValidNonce[account]) revert NonceTooLow();
+
+        bytes32 digest = sha256(
+            abi.encodePacked(
+                "HASHDELTA_PQ_WITHDRAW_TOKEN",
+                block.chainid,
+                address(this),
+                account,
+                recipient,
+                token,
+                amount,
+                nonce
+            )
+        );
+        _consumeQuantumSignature(account, digest, leafIndex, wotsSig, merkleProof);
+
+        uint256 uAmount = uint256(uint64(amount));
+        uint256 userBal = balances[token][account];
+        if (userBal < uAmount) revert InsufficientEscrowBalance();
+
+        balances[token][account] = userBal - uAmount;
+        emit Withdraw(token, account, uAmount, balances[token][account]);
+
+        int64 code = IHederaTokenService(HTS_PRECOMPILE).transferToken(
+            token,
+            address(this),
+            recipient,
             amount
         );
         if (code != HTS_SUCCESS) revert HtsCallFailed(code);
@@ -393,6 +486,102 @@ contract HashDeltaExchange {
         );
     }
 
+    /**
+     * @notice Pure Post-Quantum peer-to-peer order fill verified via WOTS+ SHA-256 Merkle signature.
+     * @dev Zero reliance on ECDSA / secp256k1; immune to Shor's algorithm.
+     */
+    function tradeQuantum(
+        address tokenGet,
+        uint256 amountGet,
+        address tokenGive,
+        uint256 amountGive,
+        uint256 expires,
+        uint256 nonce,
+        address maker,
+        bytes32 encryptedMemoHash,
+        uint32 leafIndex,
+        bytes32[67] calldata wotsSig,
+        bytes32[] calldata merkleProof,
+        uint256 fillAmountGet
+    ) external nonReentrant whenTradingActive {
+        if (tokenGet == tokenGive) revert InvalidTokenPair();
+        if (amountGet == 0 || amountGive == 0 || fillAmountGet == 0) revert InvalidAmount();
+        if (block.timestamp > expires) revert OrderExpired();
+        if (nonce < minValidNonce[maker]) revert NonceTooLow();
+
+        bytes32 pqOrderHash = getQuantumOrderDigest(
+            tokenGet,
+            amountGet,
+            tokenGive,
+            amountGive,
+            expires,
+            nonce,
+            maker,
+            encryptedMemoHash
+        );
+        if (orderCancelled[pqOrderHash]) revert OrderAlreadyCancelled();
+
+        _consumeQuantumSignature(maker, pqOrderHash, leafIndex, wotsSig, merkleProof);
+
+        uint256 alreadyFilled = orderFills[pqOrderHash];
+        if (fillAmountGet > amountGet - alreadyFilled) revert FillExceedsRemaining();
+
+        uint256 tradeAmountGive = (amountGive * fillAmountGet) / amountGet;
+        if (tradeAmountGive == 0) revert DustTradeRejected();
+
+        if (balances[tokenGet][msg.sender] < fillAmountGet) revert InsufficientEscrowBalance();
+        if (balances[tokenGive][maker] < tradeAmountGive) revert InsufficientEscrowBalance();
+
+        orderFills[pqOrderHash] = alreadyFilled + fillAmountGet;
+
+        balances[tokenGet][msg.sender] -= fillAmountGet;
+        balances[tokenGet][maker] += fillAmountGet;
+
+        balances[tokenGive][maker] -= tradeAmountGive;
+        balances[tokenGive][msg.sender] += tradeAmountGive;
+
+        emit TradeExecuted(
+            pqOrderHash,
+            maker,
+            msg.sender,
+            tokenGet,
+            fillAmountGet,
+            tokenGive,
+            tradeAmountGive,
+            encryptedMemoHash
+        );
+    }
+
+    function cancelOrderQuantum(
+        address tokenGet,
+        uint256 amountGet,
+        address tokenGive,
+        uint256 amountGive,
+        uint256 expires,
+        uint256 nonce,
+        address maker,
+        bytes32 encryptedMemoHash,
+        uint32 leafIndex,
+        bytes32[67] calldata wotsSig,
+        bytes32[] calldata merkleProof
+    ) external nonReentrant {
+        bytes32 pqOrderHash = getQuantumOrderDigest(
+            tokenGet,
+            amountGet,
+            tokenGive,
+            amountGive,
+            expires,
+            nonce,
+            maker,
+            encryptedMemoHash
+        );
+        bytes32 cancelDigest = sha256(abi.encodePacked("HASHDELTA_PQ_CANCEL", pqOrderHash));
+        _consumeQuantumSignature(maker, cancelDigest, leafIndex, wotsSig, merkleProof);
+
+        orderCancelled[pqOrderHash] = true;
+        emit OrderCancelled(pqOrderHash, maker);
+    }
+
     // =========================================================================
     // View Helpers & Internal Settlement
     // =========================================================================
@@ -423,6 +612,33 @@ contract HashDeltaExchange {
         return keccak256(abi.encodePacked("\x19\x01", DOMAIN_SEPARATOR, structHash));
     }
 
+    function getQuantumOrderDigest(
+        address tokenGet,
+        uint256 amountGet,
+        address tokenGive,
+        uint256 amountGive,
+        uint256 expires,
+        uint256 nonce,
+        address maker,
+        bytes32 encryptedMemoHash
+    ) public view returns (bytes32) {
+        return sha256(
+            abi.encodePacked(
+                "HASHDELTA_PQ_ORDER_V1",
+                block.chainid,
+                address(this),
+                tokenGet,
+                amountGet,
+                tokenGive,
+                amountGive,
+                expires,
+                nonce,
+                maker,
+                encryptedMemoHash
+            )
+        );
+    }
+
     function _executeTrade(
         address tokenGet,
         uint256 amountGet,
@@ -437,6 +653,7 @@ contract HashDeltaExchange {
         bytes32 s,
         uint256 fillAmountGet
     ) internal {
+        if (quantumStrictMode[maker]) revert QuantumStrictModeActive();
         if (tokenGet == tokenGive) revert InvalidTokenPair();
         if (amountGet == 0 || amountGive == 0 || fillAmountGet == 0) revert InvalidAmount();
         if (block.timestamp > expires) revert OrderExpired();
