@@ -418,6 +418,95 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AutoTradeStrategy": {
+      "title": "Auto-Trade & Auto-Invest Strategy",
+      "description": "User-owned AI auto-investing strategy enforcing 3%-10% target take-profit spreads.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerAccountId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "tokenDocId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "hederaTokenId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "tokenSymbol": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "allocatedHbar": {
+          "type": "number"
+        },
+        "minReturnPct": {
+          "type": "number"
+        },
+        "maxOrderHbar": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused"]
+        },
+        "positionTokens": {
+          "type": "number"
+        },
+        "entryPriceHbar": {
+          "type": "number"
+        },
+        "entryCostHbar": {
+          "type": "number"
+        },
+        "realizedProfitHbar": {
+          "type": "number"
+        },
+        "cyclesCompleted": {
+          "type": "integer"
+        },
+        "lastActionNote": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "ownerAccountId",
+        "tokenDocId",
+        "hederaTokenId",
+        "tokenSymbol",
+        "allocatedHbar",
+        "minReturnPct",
+        "maxOrderHbar",
+        "status",
+        "positionTokens",
+        "entryPriceHbar",
+        "entryCostHbar",
+        "realizedProfitHbar",
+        "cyclesCompleted",
+        "lastActionNote",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -444,6 +533,10 @@
     "/premiumPasses/{passId}": {
       "schema": { "$ref": "#/entities/PremiumPass" },
       "description": "1 HBAR unlocked passes granting access to predictive analysis and deep research."
+    },
+    "/autoTradeStrategies/{strategyId}": {
+      "schema": { "$ref": "#/entities/AutoTradeStrategy" },
+      "description": "Owner-isolated AI auto-invest & auto-trade vault configurations."
     }
   }
 }

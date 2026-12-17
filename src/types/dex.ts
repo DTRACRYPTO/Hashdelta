@@ -112,6 +112,27 @@ export interface PremiumPass {
   updatedAt: Timestamp | null;
 }
 
+export interface AutoTradeStrategy {
+  id: string;
+  ownerId: string;
+  ownerAccountId: string;
+  tokenDocId: string;
+  hederaTokenId: string;
+  tokenSymbol: string;
+  allocatedHbar: number;
+  minReturnPct: number;
+  maxOrderHbar: number;
+  status: 'active' | 'paused';
+  positionTokens: number;
+  entryPriceHbar: number;
+  entryCostHbar: number;
+  realizedProfitHbar: number;
+  cyclesCompleted: number;
+  lastActionNote: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
 export function toTokenDocId(hederaTokenId: string): string {
   return hederaTokenId.trim().replace(/\./g, '_');
 }

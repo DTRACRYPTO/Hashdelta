@@ -952,3 +952,248 @@ export async function unlockPremiumViaEscrow(accountId: string): Promise<void> {
   }
 }
 
+export async function saveAutoTradeStrategy(params: {
+  token: HederaToken;
+  accountId: string;
+  allocatedHbar: number;
+  minReturnPct: number;
+  maxOrderHbar: number;
+  status: 'active' | 'paused';
+  lastActionNote: string;
+}): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in with Google to configure AI Auto-Trading.');
+
+  const minReturnPct = Math.max(3, Math.min(10, roundNum(params.minReturnPct, 2)));
+  const allocatedHbar = Math.max(0, roundNum(params.allocatedHbar, 6));
+  const maxOrderHbar = Math.max(1, roundNum(params.maxOrderHbar, 6));
+  const safeAccount = HEDERA_ID_PATTERN.test(params.accountId.trim())
+    ? params.accountId.trim().slice(0, FIELD_LIMITS.hederaIdMax)
+    : deriveDefaultHederaAccountId(user.uid);
+
+  const strategyId = `${params.token.id}_${user.uid}`.slice(0, 128);
+  const strategyRef = doc(db, 'autoTradeStrategies', strategyId);
+
+  try {
+    const existing = await getDoc(strategyRef);
+    if (existing.exists()) {
+      await updateDoc(strategyRef, {
+        ownerAccountId: safeAccount,
+        allocatedHbar,
+        minReturnPct,
+        maxOrderHbar,
+        status: params.status,
+        lastActionNote: params.lastActionNote.slice(0, 280),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(strategyRef, {
+        ownerId: user.uid,
+        ownerAccountId: safeAccount,
+        tokenDocId: params.token.id,
+        hederaTokenId: params.token.hederaTokenId,
+        tokenSymbol: params.token.symbol.slice(0, FIELD_LIMITS.symbolMax),
+        allocatedHbar,
+        minReturnPct,
+        maxOrderHbar,
+        status: params.status,
+        positionTokens: 0,
+        entryPriceHbar: 0,
+        entryCostHbar: 0,
+        realizedProfitHbar: 0,
+        cyclesCompleted: 0,
+        lastActionNote: params.lastActionNote.slice(0, 280),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return strategyId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `autoTradeStrategies/${strategyId}`);
+  }
+}
+
+export async function executeAutoTradeCycle(params: {
+  token: HederaToken;
+  accountId: string;
+  orders: LimitOrder[];
+  mode: 'enter_buy' | 'take_profit_sell';
+  entryPriceHbar: number;
+  spendHbar: number;
+  minReturnPct: number;
+  note: string;
+}): Promise<{
+  outcome: 'filled_entry' | 'posted_entry_bid' | 'filled_take_profit' | 'posted_take_profit_ask';
+  executedPriceHbar: number;
+  amountTokens: number;
+  totalHbar: number;
+}> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in with Google to run AI Auto-Trade cycles.');
+
+  const safeReturnPct = Math.max(3, Math.min(10, roundNum(params.minReturnPct, 2)));
+  const safeAccount = HEDERA_ID_PATTERN.test(params.accountId.trim())
+    ? params.accountId.trim().slice(0, FIELD_LIMITS.hederaIdMax)
+    : deriveDefaultHederaAccountId(user.uid);
+  const strategyId = `${params.token.id}_${user.uid}`.slice(0, 128);
+  const strategyRef = doc(db, 'autoTradeStrategies', strategyId);
+
+  const strategySnap = await getDoc(strategyRef);
+  const currentStrat = strategySnap.exists()
+    ? (strategySnap.data() as {
+        positionTokens?: number;
+        entryPriceHbar?: number;
+        entryCostHbar?: number;
+        realizedProfitHbar?: number;
+        cyclesCompleted?: number;
+      })
+    : null;
+
+  if (params.mode === 'enter_buy') {
+    const entryPrice = roundNum(Math.max(0.000001, params.entryPriceHbar), 6);
+    const spend = roundNum(Math.max(1, params.spendHbar), 6);
+
+    // Look for an active ask order at or below the AI entry price
+    const matchingAsk = params.orders
+      .filter(
+        (o) =>
+          o.tokenDocId === params.token.id &&
+          o.side === 'sell' &&
+          (o.status === 'open' || o.status === 'partial') &&
+          o.makerUid !== user.uid &&
+          o.priceHbar <= entryPrice * 1.005
+      )
+      .sort((a, b) => a.priceHbar - b.priceHbar)[0];
+
+    if (matchingAsk) {
+      const maxAffordableTokens = roundNum(spend / matchingAsk.priceHbar, 4);
+      const fillAmt = roundNum(Math.min(matchingAsk.remainingAmount, maxAffordableTokens), 4);
+      if (fillAmt > 0) {
+        await fillLimitOrder({
+          order: matchingAsk,
+          fillAmount: fillAmt,
+          takerAccountId: safeAccount,
+        });
+        const actualCost = roundNum(fillAmt * matchingAsk.priceHbar, 6);
+        const nextPos = roundNum((currentStrat?.positionTokens ?? 0) + fillAmt, 4);
+        const nextCost = roundNum((currentStrat?.entryCostHbar ?? 0) + actualCost, 6);
+        const weightedEntry = nextPos > 0 ? roundNum(nextCost / nextPos, 6) : matchingAsk.priceHbar;
+
+        if (strategySnap.exists()) {
+          await updateDoc(strategyRef, {
+            positionTokens: nextPos,
+            entryPriceHbar: weightedEntry,
+            entryCostHbar: nextCost,
+            lastActionNote: `Auto-entry filled ${fillAmt} ${params.token.symbol} @ ${matchingAsk.priceHbar} HBAR (${safeReturnPct}% TP armed).`,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        return {
+          outcome: 'filled_entry',
+          executedPriceHbar: matchingAsk.priceHbar,
+          amountTokens: fillAmt,
+          totalHbar: actualCost,
+        };
+      }
+    }
+
+    // Otherwise post a resting AI-timed buy limit order on the book
+    const bidAmount = roundNum(spend / entryPrice, 4);
+    await placeLimitOrder({
+      token: params.token,
+      side: 'buy',
+      priceHbar: entryPrice,
+      amount: bidAmount,
+      makerAccountId: safeAccount,
+    });
+    if (strategySnap.exists()) {
+      await updateDoc(strategyRef, {
+        lastActionNote: `Posted AI entry bid: ${bidAmount} ${params.token.symbol} @ ${entryPrice} HBAR (target +${safeReturnPct}%).`,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return {
+      outcome: 'posted_entry_bid',
+      executedPriceHbar: entryPrice,
+      amountTokens: bidAmount,
+      totalHbar: spend,
+    };
+  }
+
+  // Take-Profit Sell mode: enforce minimum +3% to +10% return floor above entry cost basis
+  const heldTokens = currentStrat?.positionTokens ?? 0;
+  const costBasisPrice =
+    currentStrat?.entryPriceHbar && currentStrat.entryPriceHbar > 0
+      ? currentStrat.entryPriceHbar
+      : params.entryPriceHbar;
+  const sellQty = heldTokens > 0 ? heldTokens : roundNum(params.spendHbar / Math.max(0.000001, costBasisPrice), 4);
+  const minTargetSellPrice = roundNum(costBasisPrice * (1 + safeReturnPct / 100), 6);
+
+  const matchingBid = params.orders
+    .filter(
+      (o) =>
+        o.tokenDocId === params.token.id &&
+        o.side === 'buy' &&
+        (o.status === 'open' || o.status === 'partial') &&
+        o.makerUid !== user.uid &&
+        o.priceHbar >= minTargetSellPrice
+    )
+    .sort((a, b) => b.priceHbar - a.priceHbar)[0];
+
+  if (matchingBid) {
+    const fillAmt = roundNum(Math.min(matchingBid.remainingAmount, sellQty), 4);
+    if (fillAmt > 0) {
+      await fillLimitOrder({
+        order: matchingBid,
+        fillAmount: fillAmt,
+        takerAccountId: safeAccount,
+      });
+      const proceeds = roundNum(fillAmt * matchingBid.priceHbar, 6);
+      const basis = roundNum(fillAmt * costBasisPrice, 6);
+      const profit = Math.max(0, roundNum(proceeds - basis, 6));
+      const remainingPos = Math.max(0, roundNum(heldTokens - fillAmt, 4));
+
+      if (strategySnap.exists()) {
+        await updateDoc(strategyRef, {
+          positionTokens: remainingPos,
+          entryCostHbar: remainingPos > 0 ? roundNum(remainingPos * costBasisPrice, 6) : 0,
+          entryPriceHbar: remainingPos > 0 ? costBasisPrice : 0,
+          realizedProfitHbar: roundNum((currentStrat?.realizedProfitHbar ?? 0) + profit, 6),
+          cyclesCompleted: (currentStrat?.cyclesCompleted ?? 0) + 1,
+          lastActionNote: `Take-profit filled +${profit} HBAR (${safeReturnPct}%+ min return achieved).`,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return {
+        outcome: 'filled_take_profit',
+        executedPriceHbar: matchingBid.priceHbar,
+        amountTokens: fillAmt,
+        totalHbar: proceeds,
+      };
+    }
+  }
+
+  // Post resting Take-Profit Ask strictly >= +minReturnPct%
+  await placeLimitOrder({
+    token: params.token,
+    side: 'sell',
+    priceHbar: minTargetSellPrice,
+    amount: sellQty,
+    makerAccountId: safeAccount,
+  });
+
+  if (strategySnap.exists()) {
+    await updateDoc(strategyRef, {
+      lastActionNote: `Armed ${safeReturnPct}% take-profit ask: ${sellQty} ${params.token.symbol} @ ${minTargetSellPrice} HBAR.`,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  return {
+    outcome: 'posted_take_profit_ask',
+    executedPriceHbar: minTargetSellPrice,
+    amountTokens: sellQty,
+    totalHbar: roundNum(sellQty * minTargetSellPrice, 6),
+  };
+}
+

@@ -361,3 +361,38 @@ export async function streamPremiumAssistant(params: {
 
   await readSseResponse(res, params.onDelta, params.onComplete);
 }
+
+export interface AutoTradeSignal {
+  recommendedAction: 'enter_buy' | 'take_profit_sell' | 'hold_wait';
+  suggestedEntryHbar: number;
+  targetTakeProfitHbar: number;
+  projectedReturnPct: number;
+  suggestedSpendHbar: number;
+  confidencePct: number;
+  rationale: string;
+  riskCaution: string;
+}
+
+export async function requestAutoTradeSignal(params: {
+  marketContext: AiMarketContext;
+  chartImageBase64: string | null;
+  minReturnPct: number;
+  maxOrderHbar: number;
+  positionTokens: number;
+  entryPriceHbar: number;
+}): Promise<{ signal: AutoTradeSignal; generatedAtIso: string }> {
+  const res = await fetch('/api/ai/autotrade-signal', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : 'Unable to compute AI Auto-Trade signal.'
+    );
+  }
+  return data as unknown as { signal: AutoTradeSignal; generatedAtIso: string };
+}

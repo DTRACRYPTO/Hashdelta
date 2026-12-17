@@ -27,9 +27,11 @@ import {
   cancelLimitOrder,
   claimMakerSettlements,
   ensureUserWallet,
+  executeAutoTradeCycle,
   fillLimitOrder,
   placeLimitOrder,
   publishPriceDesk,
+  saveAutoTradeStrategy,
   seedStarterHederaMarkets,
   selfListToken,
   unlockPremiumViaEscrow,
@@ -50,6 +52,7 @@ import {
   type ConnectedHederaWallet,
 } from './lib/hederaWallets';
 import type {
+  AutoTradeStrategy,
   CurveMode,
   DexWallet,
   ExecutedTrade,
@@ -70,6 +73,7 @@ function AppShell() {
   const [loadedTokensOnce, setLoadedTokensOnce] = useState(false);
   const [wallet, setWallet] = useState<DexWallet | null>(null);
   const [premiumPass, setPremiumPass] = useState<PremiumPass | null>(null);
+  const [autoStrategies, setAutoStrategies] = useState<AutoTradeStrategy[]>([]);
 
   const [connectedWallet, setConnectedWallet] = useState<ConnectedHederaWallet | null>(() =>
     loadSavedWalletSession()
@@ -185,6 +189,7 @@ function AppShell() {
     if (!authReady || !user) {
       setWallet(null);
       setPremiumPass(null);
+      setAutoStrategies([]);
       return;
     }
     let active = true;
@@ -218,10 +223,30 @@ function AppShell() {
       (err) => handleFirestoreError(err, OperationType.GET, `premiumPasses/${user.uid}`)
     );
 
+    const autoQ = query(
+      collection(db, 'autoTradeStrategies'),
+      where('ownerId', '==', user.uid),
+      limit(25)
+    );
+    const unsubAuto = onSnapshot(
+      autoQ,
+      (snap) => {
+        if (!active) return;
+        setAutoStrategies(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<AutoTradeStrategy, 'id'>),
+          }))
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'autoTradeStrategies')
+    );
+
     return () => {
       active = false;
       unsubWallet();
       unsubPass();
+      unsubAuto();
     };
   }, [authReady, user?.uid]);
 
@@ -329,6 +354,19 @@ function AppShell() {
             onUnlockPremiumViaEscrow={async () => {
               await unlockPremiumViaEscrow(accountId);
             }}
+            autoStrategies={autoStrategies}
+            onSaveAutoStrategy={async (params) =>
+              saveAutoTradeStrategy({
+                ...params,
+                accountId,
+              })
+            }
+            onExecuteAutoCycle={async (params) =>
+              executeAutoTradeCycle({
+                ...params,
+                accountId,
+              })
+            }
             onNavigate={(tab) => setActiveTab(tab)}
           />
         )}

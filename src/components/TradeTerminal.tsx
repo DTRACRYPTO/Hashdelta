@@ -1,10 +1,11 @@
-import { ArrowUpRight, Bot, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowUpRight, Bot, Search, SlidersHorizontal, TrendingUp, X } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { captureSvgChartAsPngBase64 } from '../lib/chartSnapshot';
 import type { ConnectedHederaWallet } from '../lib/hederaWallets';
 import {
   formatNumber,
   roundNum,
+  type AutoTradeStrategy,
   type DexWallet,
   type ExecutedTrade,
   type HederaToken,
@@ -12,6 +13,7 @@ import {
   type OrderSide,
   type PremiumPass,
 } from '../types/dex';
+import { AutoTradeDrawer } from './AutoTradeDrawer';
 import { DepthAndPriceChart } from './DepthAndPriceChart';
 import { OrderBookPanel } from './OrderBookPanel';
 import { TradingGptDrawer } from './TradingGptDrawer';
@@ -43,6 +45,33 @@ interface TradeTerminalProps {
   onSeedStarterMarkets: () => Promise<void>;
   premiumPass: PremiumPass | null;
   onUnlockPremiumViaEscrow: () => Promise<void>;
+  autoStrategies: AutoTradeStrategy[];
+  onSaveAutoStrategy: (params: {
+    token: HederaToken;
+    allocatedHbar: number;
+    minReturnPct: number;
+    maxOrderHbar: number;
+    status: 'active' | 'paused';
+    lastActionNote: string;
+  }) => Promise<string>;
+  onExecuteAutoCycle: (params: {
+    token: HederaToken;
+    orders: LimitOrder[];
+    mode: 'enter_buy' | 'take_profit_sell';
+    entryPriceHbar: number;
+    spendHbar: number;
+    minReturnPct: number;
+    note: string;
+  }) => Promise<{
+    outcome:
+      | 'filled_entry'
+      | 'posted_entry_bid'
+      | 'filled_take_profit'
+      | 'posted_take_profit_ask';
+    executedPriceHbar: number;
+    amountTokens: number;
+    totalHbar: number;
+  }>;
   onNavigate: (tab: 'price-desk' | 'list-token' | 'balances' | 'contracts') => void;
 }
 
@@ -64,11 +93,15 @@ export function TradeTerminal({
   onSeedStarterMarkets,
   premiumPass,
   onUnlockPremiumViaEscrow,
+  autoStrategies,
+  onSaveAutoStrategy,
+  onExecuteAutoCycle,
   onNavigate,
 }: TradeTerminalProps) {
   const [tokenQuery, setTokenQuery] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [gptOpen, setGptOpen] = useState(false);
+  const [autoTradeOpen, setAutoTradeOpen] = useState(false);
   const chartSvgRef = useRef<SVGSVGElement | null>(null);
 
   const captureChartPng = useCallback(async () => {
@@ -134,6 +167,11 @@ export function TradeTerminal({
       .filter((t) => t.makerUid === currentUid || t.takerUid === currentUid)
       .sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
   }, [trades, currentUid]);
+
+  const activeTokenStrategy = useMemo(() => {
+    if (!selectedToken) return null;
+    return autoStrategies.find((s) => s.tokenDocId === selectedToken.id) ?? null;
+  }, [autoStrategies, selectedToken]);
 
   if (!selectedToken) return null;
 
@@ -352,6 +390,20 @@ export function TradeTerminal({
               {seeding ? 'Syncing...' : 'Sync Live Markets'}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setAutoTradeOpen(true)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border whitespace-nowrap cursor-pointer ${
+              activeTokenStrategy?.status === 'active'
+                ? 'bg-emerald-950/60 border-emerald-500 text-emerald-300'
+                : 'bg-[#0E131B] hover:bg-slate-800 border-emerald-800/70 text-emerald-300'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            {activeTokenStrategy?.status === 'active'
+              ? `Auto-Trade · +${activeTokenStrategy.minReturnPct}%`
+              : 'Auto-Trade'}
+          </button>
           <button
             type="button"
             onClick={() => setGptOpen(true)}
@@ -798,6 +850,25 @@ export function TradeTerminal({
         onUnlockPremiumViaEscrow={onUnlockPremiumViaEscrow}
         onOpenConnect={onOpenConnect}
         captureChartPng={captureChartPng}
+      />
+
+      <AutoTradeDrawer
+        isOpen={autoTradeOpen}
+        onClose={() => setAutoTradeOpen(false)}
+        token={selectedToken}
+        orders={orders}
+        trades={trades}
+        wallet={wallet}
+        currentUid={currentUid}
+        strategy={activeTokenStrategy}
+        onOpenConnect={onOpenConnect}
+        captureChartPng={captureChartPng}
+        onSaveStrategy={onSaveAutoStrategy}
+        onExecuteCycle={onExecuteAutoCycle}
+        onOpenContracts={() => {
+          setAutoTradeOpen(false);
+          onNavigate('contracts');
+        }}
       />
     </div>
   );

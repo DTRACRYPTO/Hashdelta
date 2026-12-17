@@ -1028,6 +1028,169 @@ async function startServer() {
     }
   );
 
+  // AUTO-TRADE & AUTO-INVEST AI SIGNAL ENGINE (Enforces 3%-10% take-profit margin threshold)
+  app.post('/api/ai/autotrade-signal', async (req: Request, res: Response) => {
+    try {
+      const marketCtx = normalizeMarketContext(req.body?.marketContext);
+      if (!marketCtx) {
+        res.status(400).json({ error: 'Valid Hedera market context is required.' });
+        return;
+      }
+
+      const rawReturnPct = Number(req.body?.minReturnPct ?? 5);
+      const minReturnPct = Math.max(
+        3,
+        Math.min(10, Number.isFinite(rawReturnPct) ? rawReturnPct : 5)
+      );
+      const rawMaxOrder = Number(req.body?.maxOrderHbar ?? 50);
+      const maxOrderHbar = Math.max(
+        1,
+        Math.min(100_000, Number.isFinite(rawMaxOrder) ? rawMaxOrder : 50)
+      );
+      const positionTokens = Math.max(0, Number(req.body?.positionTokens ?? 0) || 0);
+      const entryPriceHbar = Math.max(0, Number(req.body?.entryPriceHbar ?? 0) || 0);
+      const chartBase64 = sanitizeImageBase64(req.body?.chartImageBase64);
+
+      const ai = createAiClient();
+
+      const inputContent: Array<
+        | { type: 'image'; mime_type: 'image/png'; data: string }
+        | { type: 'text'; text: string }
+      > = [];
+
+      if (chartBase64) {
+        inputContent.push({
+          type: 'image',
+          mime_type: 'image/png',
+          data: chartBase64,
+        });
+      }
+
+      inputContent.push({
+        type: 'text',
+        text: [
+          'LIVE HASHDELTA ORDER BOOK & CHART TELEMETRY:',
+          formatMarketBrief(marketCtx),
+          '',
+          'AUTO-INVEST VAULT PARAMETERS (AutoInvestVault.sol):',
+          `Minimum Target Return Threshold: +${minReturnPct.toFixed(2)}% (allowed band: 3.00% - 10.00%)`,
+          `Max HBAR Per Cycle: ${maxOrderHbar} HBAR`,
+          `Current Open Position: ${positionTokens} ${marketCtx.symbol} (Entry Price: ${entryPriceHbar > 0 ? `${entryPriceHbar} HBAR` : 'None'})`,
+          '',
+          'Inspect the live chart image, bid/ask walls, and trade history. Recommend whether the trader should enter_buy, take_profit_sell (if positionTokens > 0 and bid >= entry * (1 + minReturnPct/100)), or hold_wait.',
+          'Propose realistic entry bid and take-profit ask prices enforcing at least the requested minimum return percentage.',
+        ].join('\n'),
+      });
+
+      const interaction = await ai.interactions.create({
+        model: MODEL_FREE,
+        input: inputContent,
+        system_instruction:
+          'You are HashDelta Auto-Invest Strategist. Generate disciplined, quantitative execution signals in JSON. Never claim market profits are guaranteed; describe the configured 3%-10% threshold strictly as a take-profit limit condition subject to market liquidity and volatility.',
+        generation_config: { thinking_level: 'high' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              recommendedAction: {
+                type: 'string',
+                description: 'One of: enter_buy, take_profit_sell, hold_wait',
+              },
+              suggestedEntryHbar: { type: 'number' },
+              targetTakeProfitHbar: { type: 'number' },
+              suggestedSpendHbar: { type: 'number' },
+              confidencePct: { type: 'integer' },
+              rationale: { type: 'string' },
+              riskCaution: { type: 'string' },
+            },
+            required: [
+              'recommendedAction',
+              'suggestedEntryHbar',
+              'targetTakeProfitHbar',
+              'suggestedSpendHbar',
+              'confidencePct',
+              'rationale',
+              'riskCaution',
+            ],
+          },
+        },
+        store: false,
+      });
+
+      const rawJson = interaction.output_text?.trim() || '{}';
+      const parsed = JSON.parse(rawJson) as {
+        recommendedAction?: string;
+        suggestedEntryHbar?: number;
+        targetTakeProfitHbar?: number;
+        suggestedSpendHbar?: number;
+        confidencePct?: number;
+        rationale?: string;
+        riskCaution?: string;
+      };
+
+      const fallbackEntry =
+        marketCtx.bestBidHbar && marketCtx.bestBidHbar > 0
+          ? marketCtx.bestBidHbar
+          : marketCtx.referencePriceHbar || 0.01;
+      const safeEntry =
+        Number(parsed.suggestedEntryHbar) > 0
+          ? Number(parsed.suggestedEntryHbar)
+          : fallbackEntry;
+
+      const baseCostPrice =
+        positionTokens > 0 && entryPriceHbar > 0 ? entryPriceHbar : safeEntry;
+      const minFloorExit =
+        Math.round(baseCostPrice * (1 + minReturnPct / 100) * 1_000_000) / 1_000_000;
+      const rawTarget = Number(parsed.targetTakeProfitHbar) || 0;
+      const clampedTakeProfit =
+        Math.round(Math.max(rawTarget, minFloorExit) * 1_000_000) / 1_000_000;
+      const projectedReturnPct =
+        Math.round(((clampedTakeProfit - baseCostPrice) / baseCostPrice) * 10_000) /
+        100;
+
+      const safeSpend = Math.max(
+        1,
+        Math.min(maxOrderHbar, Number(parsed.suggestedSpendHbar) || maxOrderHbar)
+      );
+
+      const allowedActions = ['enter_buy', 'take_profit_sell', 'hold_wait'];
+      const action = allowedActions.includes(parsed.recommendedAction || '')
+        ? parsed.recommendedAction
+        : positionTokens > 0 &&
+            marketCtx.bestBidHbar &&
+            marketCtx.bestBidHbar >= minFloorExit
+          ? 'take_profit_sell'
+          : 'enter_buy';
+
+      res.json({
+        signal: {
+          recommendedAction: action,
+          suggestedEntryHbar: Math.round(safeEntry * 1_000_000) / 1_000_000,
+          targetTakeProfitHbar: clampedTakeProfit,
+          projectedReturnPct: Math.max(minReturnPct, projectedReturnPct),
+          suggestedSpendHbar: Math.round(safeSpend * 10_000) / 10_000,
+          confidencePct: Math.max(
+            1,
+            Math.min(99, Math.trunc(Number(parsed.confidencePct) || 68))
+          ),
+          rationale:
+            typeof parsed.rationale === 'string' && parsed.rationale.trim()
+              ? parsed.rationale.trim()
+              : `Entry anchored near order-book liquidity with automated exit armed at +${minReturnPct}% minimum target.`,
+          riskCaution:
+            typeof parsed.riskCaution === 'string' && parsed.riskCaution.trim()
+              ? parsed.riskCaution.trim()
+              : 'Target return represents an automated sell-limit condition, not a guaranteed outcome; price drops or thin liquidity may delay or prevent exits.',
+        },
+        generatedAtIso: new Date().toISOString(),
+      });
+    } catch (err) {
+      sendGeminiError(res, err);
+    }
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (isProd) {
     const distDir = path.resolve(process.cwd(), 'dist');

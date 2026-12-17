@@ -1,7 +1,9 @@
 import { Check, Copy, KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react';
 import { useState } from 'react';
+import autoInvestVaultSol from '../../contracts/AutoInvestVault.sol?raw';
 import hashDeltaExchangeSol from '../../contracts/HashDeltaExchange.sol?raw';
 import htsInterfaceSol from '../../contracts/interfaces/IHederaTokenService.sol?raw';
+import premiumAccessPaywallSol from '../../contracts/PremiumAccessPaywall.sol?raw';
 import priceDeskOracleSol from '../../contracts/PriceDeskOracle.sol?raw';
 import quantumVaultAuthSol from '../../contracts/QuantumVaultAuth.sol?raw';
 import {
@@ -27,7 +29,7 @@ interface ContractsViewProps {
   accountId: string;
 }
 
-type ContractFileKey = 'exchange' | 'quantum' | 'oracle' | 'hts';
+type ContractFileKey = 'exchange' | 'autoinvest' | 'paywall' | 'quantum' | 'oracle' | 'hts';
 
 const CONTRACT_SOURCES: Record<
   ContractFileKey,
@@ -38,6 +40,18 @@ const CONTRACT_SOURCES: Record<
     summary:
       'Non-custodial EtherDelta-style Hedera HTS Order Book DEX with QuantumVaultAuth post-quantum trading, strict-mode lock, reentrancy mutex, tinybar alignment, and commit-reveal MEV shield.',
     code: hashDeltaExchangeSol,
+  },
+  autoinvest: {
+    filename: 'contracts/AutoInvestVault.sol',
+    summary:
+      'Non-custodial AI Auto-Invest Vault enforcing a strict 3%–10% minimum take-profit threshold on exits (MinimumReturnNotMet revert guard), delegated executor spend caps, and post-quantum owner escape hatch.',
+    code: autoInvestVaultSol,
+  },
+  paywall: {
+    filename: 'contracts/PremiumAccessPaywall.sol',
+    summary:
+      'On-chain 1 HBAR 30-day Deep Research Pass paywall with tinybar verification, multi-cycle renewal, and WOTS+ post-quantum treasury withdrawal.',
+    code: premiumAccessPaywallSol,
   },
   quantum: {
     filename: 'contracts/QuantumVaultAuth.sol',
@@ -499,7 +513,7 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
         <div className="lg:col-span-7 bg-[#141923] border border-slate-800 rounded overflow-hidden">
           <div className="px-4 py-2.5 border-b border-slate-800 bg-[#181F2B] flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(['exchange', 'quantum', 'oracle', 'hts'] as ContractFileKey[]).map((key) => (
+              {(['exchange', 'autoinvest', 'paywall', 'quantum', 'oracle', 'hts'] as ContractFileKey[]).map((key) => (
                 <button
                   key={key}
                   type="button"

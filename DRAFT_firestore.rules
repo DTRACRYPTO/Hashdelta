@@ -163,6 +163,58 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidPremiumPass(data) {
+      return data.keys().hasAll([
+        'ownerId', 'accountId', 'status', 'hbarPaid', 'paymentMethod',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'accountId', 'status', 'hbarPaid', 'paymentMethod',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+      isValidHederaId(data.accountId) &&
+      data.status in ['active', 'expired'] &&
+      data.hbarPaid is number && data.hbarPaid >= 1 &&
+      data.paymentMethod in ['escrow_hbar', 'mirror_tx'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAutoTradeStrategy(data) {
+      return data.keys().hasAll([
+        'ownerId', 'ownerAccountId', 'tokenDocId', 'hederaTokenId', 'tokenSymbol',
+        'allocatedHbar', 'minReturnPct', 'maxOrderHbar', 'status',
+        'positionTokens', 'entryPriceHbar', 'entryCostHbar',
+        'realizedProfitHbar', 'cyclesCompleted', 'lastActionNote',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'ownerAccountId', 'tokenDocId', 'hederaTokenId', 'tokenSymbol',
+        'allocatedHbar', 'minReturnPct', 'maxOrderHbar', 'status',
+        'positionTokens', 'entryPriceHbar', 'entryCostHbar',
+        'realizedProfitHbar', 'cyclesCompleted', 'lastActionNote',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+      isValidHederaId(data.ownerAccountId) &&
+      isValidId(data.tokenDocId) &&
+      isValidHederaId(data.hederaTokenId) &&
+      data.tokenSymbol is string && data.tokenSymbol.size() >= 1 && data.tokenSymbol.size() <= 24 &&
+      data.allocatedHbar is number && data.allocatedHbar >= 0 &&
+      data.minReturnPct is number && data.minReturnPct >= 3 && data.minReturnPct <= 10 &&
+      data.maxOrderHbar is number && data.maxOrderHbar > 0 &&
+      data.status in ['active', 'paused'] &&
+      data.positionTokens is number && data.positionTokens >= 0 &&
+      data.entryPriceHbar is number && data.entryPriceHbar >= 0 &&
+      data.entryCostHbar is number && data.entryCostHbar >= 0 &&
+      data.realizedProfitHbar is number && data.realizedProfitHbar >= 0 &&
+      data.cyclesCompleted is int && data.cyclesCompleted >= 0 &&
+      data.lastActionNote is string && data.lastActionNote.size() <= 280 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // 1. Self-Listed Hedera Tokens (Public Market Registry)
     match /tokens/{tokenDocId} {
       allow get: if isValidId(tokenDocId);
@@ -191,10 +243,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().priceSetByUid == request.auth.uid
         && (
-          // Action: Set Reference Price via Price Desk or Latest Trade Execution
           incoming().diff(existing()).affectedKeys().hasOnly(['referencePriceHbar', 'priceSetByUid', 'priceSetByAccountId', 'updatedAt'])
           ||
-          // Action: Lister Updates Description
           (existing().listedByUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['description', 'referencePriceHbar', 'priceSetByUid', 'priceSetByAccountId', 'updatedAt']))
         );
       allow delete: if false;
@@ -231,7 +281,6 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Maker Cancels Order
           (
             existing().makerUid == request.auth.uid
             && incoming().status == 'cancelled'
@@ -239,7 +288,6 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           )
           ||
-          // Action: Taker Fills (Full or Partial)
           (
             incoming().remainingAmount < existing().remainingAmount
             && incoming().remainingAmount >= 0
@@ -324,6 +372,64 @@ service cloud.firestore {
           'levels', 'stepPct', 'baseOrderSize', 'curveMode', 'updatedAt'
         ]);
       allow delete: if isVerifiedUser() && isValidId(configId) && existing().ownerId == request.auth.uid;
+    }
+
+    // 6. 1 HBAR Premium AI Research Passes (Owner-isolated & Escrow-verified)
+    match /premiumPasses/{passId} {
+      allow get: if isSignedIn() && isValidId(passId) && passId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(passId)
+        && passId == request.auth.uid
+        && isValidPremiumPass(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().hbarPaid >= 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/wallets/$(request.auth.uid))
+        && (
+          get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.hbarBalance
+          - getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.hbarBalance
+        ) >= 1;
+      allow update: if isVerifiedUser()
+        && isValidId(passId)
+        && passId == request.auth.uid
+        && isValidPremiumPass(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status == 'active'
+        && incoming().hbarPaid >= existing().hbarPaid + 1
+        && (
+          get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.hbarBalance
+          - getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.hbarBalance
+        ) >= 1;
+      allow delete: if false;
+    }
+
+    // 7. Owner-Isolated AI Auto-Trade Strategies (3% - 10% Target Return)
+    match /autoTradeStrategies/{strategyId} {
+      allow get: if isSignedIn() && isValidId(strategyId) && (resource == null || resource.data.ownerId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(strategyId)
+        && isValidAutoTradeStrategy(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/tokens/$(incoming().tokenDocId));
+      allow update: if isVerifiedUser()
+        && isValidId(strategyId)
+        && isValidAutoTradeStrategy(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().tokenDocId == existing().tokenDocId
+        && incoming().hederaTokenId == existing().hederaTokenId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser() && isValidId(strategyId) && existing().ownerId == request.auth.uid;
     }
   }
 }
