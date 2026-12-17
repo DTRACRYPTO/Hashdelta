@@ -163,6 +163,24 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    function isValidPremiumPass(data) {
+      return data.keys().hasAll([
+        'ownerId', 'accountId', 'status', 'hbarPaid', 'paymentMethod',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'accountId', 'status', 'hbarPaid', 'paymentMethod',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+      isValidHederaId(data.accountId) &&
+      data.status in ['active', 'expired'] &&
+      data.hbarPaid is number && data.hbarPaid >= 1 &&
+      data.paymentMethod in ['escrow_hbar', 'mirror_tx'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // 1. Self-Listed Hedera Tokens (Public Market Registry)
     match /tokens/{tokenDocId} {
       allow get: if isValidId(tokenDocId);
@@ -320,6 +338,41 @@ service cloud.firestore {
           'levels', 'stepPct', 'baseOrderSize', 'curveMode', 'updatedAt'
         ]);
       allow delete: if isVerifiedUser() && isValidId(configId) && existing().ownerId == request.auth.uid;
+    }
+
+    // 6. 1 HBAR Premium AI Research Passes (Owner-isolated & Escrow-verified)
+    match /premiumPasses/{passId} {
+      allow get: if isSignedIn() && isValidId(passId) && passId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(passId)
+        && passId == request.auth.uid
+        && isValidPremiumPass(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().hbarPaid >= 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/wallets/$(request.auth.uid))
+        && (
+          get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.hbarBalance
+          - getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.hbarBalance
+        ) >= 1;
+      allow update: if isVerifiedUser()
+        && isValidId(passId)
+        && passId == request.auth.uid
+        && isValidPremiumPass(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status == 'active'
+        && incoming().hbarPaid >= existing().hbarPaid + 1
+        && (
+          get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.hbarBalance
+          - getAfter(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.hbarBalance
+        ) >= 1;
+      allow delete: if false;
     }
   }
 }

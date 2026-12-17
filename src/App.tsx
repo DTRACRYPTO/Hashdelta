@@ -32,6 +32,7 @@ import {
   publishPriceDesk,
   seedStarterHederaMarkets,
   selfListToken,
+  unlockPremiumViaEscrow,
   updateWalletAccountAndBalances,
 } from './lib/dexService';
 import {
@@ -55,6 +56,7 @@ import type {
   HederaNetwork,
   HederaToken,
   LimitOrder,
+  PremiumPass,
 } from './types/dex';
 
 function AppShell() {
@@ -67,6 +69,7 @@ function AppShell() {
   const [firestoreTrades, setFirestoreTrades] = useState<ExecutedTrade[]>([]);
   const [loadedTokensOnce, setLoadedTokensOnce] = useState(false);
   const [wallet, setWallet] = useState<DexWallet | null>(null);
+  const [premiumPass, setPremiumPass] = useState<PremiumPass | null>(null);
 
   const [connectedWallet, setConnectedWallet] = useState<ConnectedHederaWallet | null>(() =>
     loadSavedWalletSession()
@@ -177,10 +180,11 @@ function AppShell() {
     }
   }, [tokens, selectedTokenDocId]);
 
-  // 4. Owner-isolated wallet subscription
+  // 4. Owner-isolated wallet & premiumPass subscription
   useEffect(() => {
     if (!authReady || !user) {
       setWallet(null);
+      setPremiumPass(null);
       return;
     }
     let active = true;
@@ -200,9 +204,24 @@ function AppShell() {
       (err) => handleFirestoreError(err, OperationType.GET, `wallets/${user.uid}`)
     );
 
+    const passRef = doc(db, 'premiumPasses', user.uid);
+    const unsubPass = onSnapshot(
+      passRef,
+      (snap) => {
+        if (!active) return;
+        if (snap.exists()) {
+          setPremiumPass({ id: snap.id, ...(snap.data() as Omit<PremiumPass, 'id'>) });
+        } else {
+          setPremiumPass(null);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `premiumPasses/${user.uid}`)
+    );
+
     return () => {
       active = false;
       unsubWallet();
+      unsubPass();
     };
   }, [authReady, user?.uid]);
 
@@ -305,6 +324,10 @@ function AppShell() {
             }}
             onSeedStarterMarkets={async () => {
               await seedStarterHederaMarkets(accountId);
+            }}
+            premiumPass={premiumPass}
+            onUnlockPremiumViaEscrow={async () => {
+              await unlockPremiumViaEscrow(accountId);
             }}
             onNavigate={(tab) => setActiveTab(tab)}
           />

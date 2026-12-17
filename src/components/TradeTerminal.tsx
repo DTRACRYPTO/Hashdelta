@@ -1,5 +1,6 @@
-import { ArrowUpRight, Search, SlidersHorizontal, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { ArrowUpRight, Bot, Search, SlidersHorizontal, X } from 'lucide-react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { captureSvgChartAsPngBase64 } from '../lib/chartSnapshot';
 import type { ConnectedHederaWallet } from '../lib/hederaWallets';
 import {
   formatNumber,
@@ -9,9 +10,11 @@ import {
   type HederaToken,
   type LimitOrder,
   type OrderSide,
+  type PremiumPass,
 } from '../types/dex';
 import { DepthAndPriceChart } from './DepthAndPriceChart';
 import { OrderBookPanel } from './OrderBookPanel';
+import { TradingGptDrawer } from './TradingGptDrawer';
 
 interface TradeTerminalProps {
   tokens: HederaToken[];
@@ -38,6 +41,8 @@ interface TradeTerminalProps {
     tokenDelta?: number;
   }) => Promise<void>;
   onSeedStarterMarkets: () => Promise<void>;
+  premiumPass: PremiumPass | null;
+  onUnlockPremiumViaEscrow: () => Promise<void>;
   onNavigate: (tab: 'price-desk' | 'list-token' | 'balances' | 'contracts') => void;
 }
 
@@ -57,10 +62,18 @@ export function TradeTerminal({
   onSelectOrderToFill,
   onQuickEscrowMove,
   onSeedStarterMarkets,
+  premiumPass,
+  onUnlockPremiumViaEscrow,
   onNavigate,
 }: TradeTerminalProps) {
   const [tokenQuery, setTokenQuery] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [gptOpen, setGptOpen] = useState(false);
+  const chartSvgRef = useRef<SVGSVGElement | null>(null);
+
+  const captureChartPng = useCallback(async () => {
+    return captureSvgChartAsPngBase64(chartSvgRef.current);
+  }, []);
 
   // Classic ForkDelta Balance Panel state
   const [balanceAction, setBalanceAction] = useState<'deposit' | 'withdraw'>('deposit');
@@ -341,6 +354,14 @@ export function TradeTerminal({
           )}
           <button
             type="button"
+            onClick={() => setGptOpen(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded whitespace-nowrap cursor-pointer"
+          >
+            <Bot className="w-3.5 h-3.5" />
+            Chart GPT
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('price-desk')}
             className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-[#0E131B] hover:bg-slate-800 border border-slate-700 rounded whitespace-nowrap cursor-pointer"
           >
@@ -617,6 +638,8 @@ export function TradeTerminal({
             token={selectedToken}
             orders={tokenOrders}
             trades={tokenTrades}
+            svgRef={chartSvgRef}
+            onOpenChartGpt={() => setGptOpen(true)}
           />
 
           {/* Classic ForkDelta Bottom-Right Tabbed Panel: Trades | My Orders | My Trades */}
@@ -762,6 +785,20 @@ export function TradeTerminal({
           </div>
         </div>
       </div>
+
+      <TradingGptDrawer
+        isOpen={gptOpen}
+        onClose={() => setGptOpen(false)}
+        token={selectedToken}
+        orders={orders}
+        trades={trades}
+        wallet={wallet}
+        currentUid={currentUid}
+        premiumPass={premiumPass}
+        onUnlockPremiumViaEscrow={onUnlockPremiumViaEscrow}
+        onOpenConnect={onOpenConnect}
+        captureChartPng={captureChartPng}
+      />
     </div>
   );
 }

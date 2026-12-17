@@ -864,3 +864,91 @@ export async function seedStarterHederaMarkets(accountId: string): Promise<numbe
     handleFirestoreError(error, OperationType.WRITE, 'tokens');
   }
 }
+
+export async function fetchMyPremiumPass(uid: string): Promise<{
+  id: string;
+  ownerId: string;
+  accountId: string;
+  status: 'active' | 'expired';
+  hbarPaid: number;
+  paymentMethod: 'escrow_hbar' | 'mirror_tx';
+} | null> {
+  try {
+    const snap = await getDoc(doc(db, 'premiumPasses', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data() as {
+      ownerId: string;
+      accountId: string;
+      status: 'active' | 'expired';
+      hbarPaid: number;
+      paymentMethod: 'escrow_hbar' | 'mirror_tx';
+    };
+    return { id: snap.id, ...data };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `premiumPasses/${uid}`);
+  }
+}
+
+export async function unlockPremiumViaEscrow(accountId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in with Google to unlock Premium with 1 HBAR escrow.');
+
+  const safeAccount = HEDERA_ID_PATTERN.test(accountId.trim())
+    ? accountId.trim().slice(0, FIELD_LIMITS.hederaIdMax)
+    : deriveDefaultHederaAccountId(user.uid);
+
+  const walletRef = doc(db, 'wallets', user.uid);
+  const passRef = doc(db, 'premiumPasses', user.uid);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const walletSnap = await tx.get(walletRef);
+      const passSnap = await tx.get(passRef);
+
+      if (!walletSnap.exists()) {
+        throw new Error('DEX escrow wallet not initialized.');
+      }
+
+      const wallet = walletSnap.data() as Omit<DexWallet, 'id'>;
+      const currentHbar = wallet.hbarBalance || 0;
+      if (currentHbar < 1) {
+        throw new Error(
+          `Insufficient HBAR escrow balance. Unlocking Predictive & Deep Research GPT costs 1 HBAR (available: ${roundNum(currentHbar, 4)} HBAR).`
+        );
+      }
+
+      const nextHbar = roundNum(currentHbar - 1, 6);
+      tx.update(walletRef, {
+        hbarBalance: nextHbar,
+        updatedAt: serverTimestamp(),
+      });
+
+      if (passSnap.exists()) {
+        const existingPass = passSnap.data() as { hbarPaid?: number };
+        tx.update(passRef, {
+          accountId: safeAccount,
+          status: 'active',
+          hbarPaid: roundNum((existingPass.hbarPaid || 0) + 1, 6),
+          paymentMethod: 'escrow_hbar',
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(passRef, {
+          ownerId: user.uid,
+          accountId: safeAccount,
+          status: 'active',
+          hbarPaid: 1,
+          paymentMethod: 'escrow_hbar',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('Insufficient HBAR')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `premiumPasses/${user.uid}`);
+  }
+}
+

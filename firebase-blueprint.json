@@ -374,6 +374,50 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PremiumPass": {
+      "title": "Premium AI Research Pass",
+      "description": "1 HBAR subscription pass unlocking predictive analysis and deep research.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "accountId": {
+          "type": "string",
+          "pattern": "^0\\.0\\.[0-9]+$",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "expired"]
+        },
+        "hbarPaid": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["escrow_hbar", "mirror_tx"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "accountId",
+        "status",
+        "hbarPaid",
+        "paymentMethod",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -396,6 +440,10 @@
     "/priceConfigs/{configId}": {
       "schema": { "$ref": "#/entities/PriceConfig" },
       "description": "Owner-isolated Price Desk saved market-maker configurations."
+    },
+    "/premiumPasses/{passId}": {
+      "schema": { "$ref": "#/entities/PremiumPass" },
+      "description": "1 HBAR unlocked passes granting access to predictive analysis and deep research."
     }
   }
 }

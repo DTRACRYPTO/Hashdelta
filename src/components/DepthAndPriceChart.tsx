@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { Bot } from 'lucide-react';
+import { useMemo, useState, type RefObject } from 'react';
 import {
   formatNumber,
   type ExecutedTrade,
@@ -10,12 +11,16 @@ interface DepthAndPriceChartProps {
   token: HederaToken;
   orders: LimitOrder[];
   trades: ExecutedTrade[];
+  svgRef?: RefObject<SVGSVGElement | null>;
+  onOpenChartGpt?: () => void;
 }
 
 export function DepthAndPriceChart({
   token,
   orders,
   trades,
+  svgRef,
+  onOpenChartGpt,
 }: DepthAndPriceChartProps) {
   const [chartMode, setChartMode] = useState<'depth' | 'price'>('depth');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -120,7 +125,7 @@ export function DepthAndPriceChart({
     const refX = toX(token.referencePriceHbar);
 
     return (
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-[220px] select-none">
+      <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="w-full h-[220px] select-none">
         {/* Horizontal Grid */}
         {[0.25, 0.5, 0.75].map((ratio) => {
           const y = padY + ratio * (height - padY * 2);
@@ -235,7 +240,7 @@ export function DepthAndPriceChart({
     const refY = toY(token.referencePriceHbar);
 
     return (
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-[220px] select-none">
+      <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="w-full h-[220px] select-none">
         <line
           x1={padX}
           x2={width - padX}
@@ -290,8 +295,20 @@ export function DepthAndPriceChart({
             Price History
           </button>
         </div>
-        <div className="text-xs font-mono text-slate-400 whitespace-nowrap">
-          {activeBids.length} Bids · {activeAsks.length} Asks · {trades.length} Trades
+        <div className="flex items-center gap-3 shrink-0">
+          <div className="hidden sm:block text-xs font-mono text-slate-400 whitespace-nowrap">
+            {activeBids.length} Bids · {activeAsks.length} Asks · {trades.length} Trades
+          </div>
+          {onOpenChartGpt && (
+            <button
+              type="button"
+              onClick={onOpenChartGpt}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 rounded whitespace-nowrap cursor-pointer"
+            >
+              <Bot className="w-3.5 h-3.5" />
+              <span>Analyze Chart</span>
+            </button>
+          )}
         </div>
       </div>
       <div className="p-2">{chartMode === 'depth' ? renderDepthChart() : renderPriceHistory()}</div>

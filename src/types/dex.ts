@@ -101,6 +101,17 @@ export interface PriceConfig {
   updatedAt: Timestamp | null;
 }
 
+export interface PremiumPass {
+  id: string;
+  ownerId: string;
+  accountId: string;
+  status: 'active' | 'expired';
+  hbarPaid: number;
+  paymentMethod: 'escrow_hbar' | 'mirror_tx';
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
 export function toTokenDocId(hederaTokenId: string): string {
   return hederaTokenId.trim().replace(/\./g, '_');
 }
