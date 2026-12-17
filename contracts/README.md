@@ -1,5 +1,7 @@
 # HashDelta Hedera Quantum-Resistant Smart Contracts
 
+> Copyright &copy; 2026 Safeth Ministries. All rights reserved.
+
 These Solidity contracts (`^0.8.24`) target the **Hedera Smart Contract Service (HSCS)** and integrate natively with the **Hedera Token Service (HTS) System Contract** at `0x0000000000000000000000000000000000000167`.
 
 ## Contracts

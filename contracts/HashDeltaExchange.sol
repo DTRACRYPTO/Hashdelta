@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: LicenseRef-Safeth-Ministries
+// Copyright (c) 2026 Safeth Ministries. All rights reserved.
 pragma solidity ^0.8.24;
 
 import {IHederaTokenService} from "./interfaces/IHederaTokenService.sol";

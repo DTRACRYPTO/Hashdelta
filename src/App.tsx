@@ -514,7 +514,9 @@ function AppShell() {
 
       <footer className="border-t border-slate-800/80 py-3 px-4 sm:px-6 text-xs text-slate-500">
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-4">
-          <span>HashDelta · Hedera Peer-to-Peer Order Book</span>
+          <span>
+            &copy; {new Date().getFullYear()} Safeth Ministries. All rights reserved. · HashDelta Hedera Peer-to-Peer Order Book
+          </span>
           <div className="flex items-center gap-4">
             <button
               type="button"

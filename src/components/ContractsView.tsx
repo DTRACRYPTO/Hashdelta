@@ -537,8 +537,11 @@ export function ContractsView({ selectedToken, accountId }: ContractsViewProps) 
               {copied ? 'Copied' : 'Copy Solidity'}
             </button>
           </div>
-          <div className="px-4 py-2 bg-[#111620] border-b border-slate-800 text-xs text-slate-300">
-            {CONTRACT_SOURCES[activeFile].summary}
+          <div className="px-4 py-2 bg-[#111620] border-b border-slate-800 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
+            <span>{CONTRACT_SOURCES[activeFile].summary}</span>
+            <span className="text-[11px] font-mono text-slate-400">
+              &copy; {new Date().getFullYear()} Safeth Ministries
+            </span>
           </div>
           <pre className="p-4 text-[11px] font-mono text-slate-200 overflow-x-auto max-h-[680px] leading-relaxed">
             <code>{CONTRACT_SOURCES[activeFile].code}</code>

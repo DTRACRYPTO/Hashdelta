@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Safeth Ministries. All rights reserved.
 import { GoogleGenAI } from '@google/genai';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
